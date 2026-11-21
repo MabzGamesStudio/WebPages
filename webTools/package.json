@@ -6,7 +6,8 @@
     "scripts": {
         "build": "node build.js",
         "clean": "node build.js --clean",
-        "dev": "npx serve .",
-        "build:serve": "npm run build && npx serve ../pages/webTools"
+        "dev": "node dev-server.mjs",
+        "build:serve": "npm run build && npx serve ../pages/webTools",
+        "dev:static": "npx serve ."
     }
 }

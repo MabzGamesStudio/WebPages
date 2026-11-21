@@ -24,6 +24,10 @@ const STATIC_FILES = [
     { from: "js/transfer-ui.js", to: "js/transfer-ui.js" },
     { from: "js/lib/qrcode.min.js", to: "js/lib/qrcode.min.js" },
     { from: "js/lib/jsQR.js", to: "js/lib/jsQR.js" },
+    { from: "js/no-inject.js", to: "js/no-inject.js" },
+    // The runner local tools open through (tools/local.html?id=…) has no tool-meta, so it
+    // is a static file rather than a tool page.
+    { from: "tools/local.html", to: "tools/local.html" },
 ];
 
 // ---------- helpers ----------

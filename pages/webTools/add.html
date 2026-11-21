@@ -2,9 +2,10 @@
 <html lang="en">
 
 <head>
-    <!-- Prevents VS Code Live Server from injecting its reload script into this file -->
-    <!-- nolivereload -->
     <meta charset="utf-8" />
+    <!-- Strips the dev-server reload script (VS Code Live Server) before it can add anything
+         to the page. Harmless in the built site and under `npm run dev`. -->
+    <script src="./js/no-inject.js"></script>
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Add a tool · Web Tools</title>
     <link rel="stylesheet" href="./css/styles.css" />
@@ -55,6 +56,22 @@
             font-weight: 700;
         }
 
+        .title-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px 12px;
+            font-size: 15px;
+            color: var(--text);
+            background: var(--bg2);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+        }
+
+        .title-input:focus {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
         .prompt-textarea {
             font-family: ui-monospace, Menlo, Consolas, monospace;
             font-size: 13px;
@@ -103,6 +120,54 @@
             gap: 10px;
             flex-wrap: wrap;
         }
+
+        /* Copy-prompt feedback: the note sits next to the button and the button pops. */
+        #copyPromptBtn {
+            transition: transform .16s ease, border-color .16s ease, background .16s ease;
+        }
+
+        #copyPromptBtn.copied {
+            animation: copyPop .45s ease;
+        }
+
+        #copyPromptBtn.copied,
+        #copyPromptBtn:active {
+            border-color: var(--ok);
+        }
+
+        @keyframes copyPop {
+            0% {
+                transform: scale(1);
+            }
+
+            40% {
+                transform: scale(1.07);
+            }
+
+            100% {
+                transform: scale(1);
+            }
+        }
+
+        .copy-note {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 600;
+            min-height: 1.4em;
+        }
+
+        .copy-note .ok {
+            color: var(--ok);
+        }
+
+        .copy-note .warn {
+            color: var(--warn);
+        }
+
+        .copy-note .err {
+            color: var(--err);
+        }
     </style>
 </head>
 
@@ -123,11 +188,12 @@
 
             <!-- STEP 1 -->
             <div class="step">
-                <div class="step-title"><span class="step-number">1</span> App Description</div>
-                <textarea id="desc" rows="3" class="prompt-textarea" placeholder="Describe the app you want to build. First line is the name, next lines are the description. E.g.,
-
-Pomodoro
-A pomodoro timer with adjustable work/break intervals, audio notifications, and a dark mode toggle."></textarea>
+                <div class="step-title"><span class="step-number">1</span> Title &amp; Description</div>
+                <label class="small muted" for="title" style="display:block;margin-bottom:6px">Title</label>
+                <input id="title" type="text" class="title-input" placeholder="e.g. Pomodoro" autocomplete="off" />
+                <label class="small muted" for="desc" style="display:block;margin:12px 0 6px">App description</label>
+                <textarea id="desc" rows="3" class="prompt-textarea"
+                    placeholder="A pomodoro timer with adjustable work/break intervals, audio notifications, and a dark mode toggle."></textarea>
             </div>
 
             <!-- STEP 2 -->
@@ -135,7 +201,10 @@ A pomodoro timer with adjustable work/break intervals, audio notifications, and 
                 <div class="step-title"><span class="step-number">2</span> Generate & Copy Prompt</div>
                 <div class="muted small" style="margin-bottom:10px">This will inject your description into the AI prompt
                     and copy it to your clipboard.</div>
-                <button class="secondary" id="copyPromptBtn">📋 Copy Prompt to Clipboard</button>
+                <div class="row" style="align-items:center;gap:10px">
+                    <button class="secondary" id="copyPromptBtn" style="flex:0 0 auto">📋 Copy Prompt to Clipboard</button>
+                    <span id="copyNote" class="small copy-note" aria-live="polite" style="flex:0 0 auto"></span>
+                </div>
 
                 <!-- STEP 2.1: Advanced Settings Fold -->
                 <details class="advanced-settings">
@@ -147,6 +216,10 @@ A pomodoro timer with adjustable work/break intervals, audio notifications, and 
                         <button class="small muted" id="resetTemplateBtn"
                             style="margin-top:8px;background:transparent;border:1px solid var(--border);cursor:pointer;padding:4px 8px;border-radius:4px;">Reset
                             to Default</button>
+                        <label class="small muted" style="display:block;margin-top:12px;margin-bottom:6px"
+                            for="promptPreview">Final prompt preview (what gets copied)</label>
+                        <textarea id="promptPreview" class="prompt-textarea" rows="8" readonly
+                            aria-live="polite"></textarea>
                     </div>
                 </details>
             </div>
@@ -169,6 +242,28 @@ A pomodoro timer with adjustable work/break intervals, audio notifications, and 
                 </div>
                 <div class="status" id="stat" style="margin-top:12px" aria-live="polite"></div>
             </div>
+
+            <!-- STEP 5: only when served by `npm run dev` (the write/commit server) -->
+            <div class="step" id="siteStep" hidden>
+                <div class="step-title"><span class="step-number">5</span> Save to the website (dev server)</div>
+                <div class="muted small" style="margin-bottom:10px">
+                    Writes <code>tools/&lt;id&gt;/index.html</code>, rebuilds the site into
+                    <code>pages/webTools/</code>, then commits and optionally pushes with git.
+                    Only available when this page is served by <code>npm run dev</code>.
+                </div>
+                <label class="small muted" for="toolId" style="display:block;margin-bottom:6px">Tool folder id</label>
+                <input id="toolId" type="text" class="title-input" placeholder="pomodoro" autocomplete="off"
+                    style="margin-bottom:12px" />
+                <label class="small muted" for="commitMsg" style="display:block;margin-bottom:6px">Commit message</label>
+                <input id="commitMsg" type="text" class="title-input" placeholder="Add a new tool" autocomplete="off"
+                    style="margin-bottom:12px" />
+                <label class="small" style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+                    <input id="pushToggle" type="checkbox" checked style="width:auto" /> Push to GitHub after committing
+                </label>
+                <button id="siteSaveBtn">🚀 Write to site, commit &amp; push</button>
+                <pre id="siteLog" class="prompt-textarea" style="margin-top:12px;white-space:pre-wrap;min-height:40px"
+                    hidden></pre>
+            </div>
         </section>
 
         <!-- Preview Section -->
@@ -190,7 +285,6 @@ A pomodoro timer with adjustable work/break intervals, audio notifications, and 
 
         /* ---------- Prompt template ---------- */
         const DEFAULT_TEMPLATE = `You are generating a SINGLE static HTML file for a web tool.
-Output ONLY the complete HTML document (no markdown, no commentary).
 
 REQUIREMENTS
 - Self-contained: inline <style> and <script>. No external assets except CDN libraries if required.
@@ -213,19 +307,28 @@ METADATA (must appear as a JSON block inside <!-- TOOL_META ... -->):
 TOOL DESCRIPTION
 {{TOOL_DESCRIPTION}}
 
-Return ONLY the HTML file in a code block that I can copy and paste.`;
+Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`html code block, so I can copy and paste it from the chat in a single click. A short sentence before the block is fine, but keep all of the code in that one block.`;
 
         // Initialize prompt template
         $("promptTemplate").value = DEFAULT_TEMPLATE;
 
-        // Helper: Wrap fragments so they render properly in preview/save
+        // Helper: Wrap fragments so they render properly in preview/save.
+        // NOTE: never write a literal closing tag for script/head/body/html in this file's
+        // script. VS Code Live Server injects its reload script before the FIRST closing-body
+        // tag it finds in the served HTML — if that tag lives inside a script string, the
+        // injection lands in the middle of the script and breaks the page. Build the closing
+        // tags at runtime instead, so the first real closing body tag is the document's own.
+        const CLOSE_SCRIPT = '<' + '/script>';
+        const CLOSE_HEAD = '<' + '/head>';
+        const CLOSE_BODY = '<' + '/body>';
+        const CLOSE_HTML = '<' + '/html>';
         function asPage(code) {
-            const closeTag = '<' + '/script>';
-            const pattern = new RegExp('<script[^>]*livereload\\.js[^>]*>[\\s\\S]*?' + closeTag, 'gi');
+            const pattern = new RegExp('<script[^>]*livereload\\.js[^>]*>[\\s\\S]*?' + CLOSE_SCRIPT, 'gi');
             const cleanCode = code.replace(pattern, '');
 
             return /<!doctype|<html[\s>]/i.test(cleanCode) ? cleanCode :
-                '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>' + cleanCode + '</body></html>';
+                '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+                CLOSE_HEAD + '<body>' + cleanCode + CLOSE_BODY + CLOSE_HTML;
         }
 
         // Helper: Auto-generate tags
@@ -238,34 +341,165 @@ Return ONLY the HTML file in a code block that I can copy and paste.`;
             return extractTags(`${name} ${name} ${desc} ${desc} ${extra}`);
         }
 
-        // STEP 2: Inject description and copy to clipboard
-        $("copyPromptBtn").onclick = async () => {
+        // STEP 2: Inject title + description and copy to clipboard.
+        // Feedback always appears NEXT TO the button (never at the bottom of the page).
+        let copyNoteTimer = 0;
+        let copyBtnTimer = 0;
+        const copyNote = (html) => {
+            const el = $("copyNote");
+            el.innerHTML = html;
+            clearTimeout(copyNoteTimer);
+            copyNoteTimer = setTimeout(() => { el.innerHTML = ""; }, 2800);
+        };
+        const popCopyButton = () => {
+            const btn = $("copyPromptBtn");
+            btn.classList.remove("copied");
+            // force a reflow so the animation can restart on rapid clicks
+            void btn.offsetWidth;
+            btn.classList.add("copied");
+            clearTimeout(copyBtnTimer);
+            copyBtnTimer = setTimeout(() => btn.classList.remove("copied"), 520);
+        };
+
+        // Build the prompt that will be copied: inject the title + description into the
+        // template's {{TOOL_DESCRIPTION}} placeholder. The title travels with the description
+        // so the AI knows what to name the tool. A replacer FUNCTION is used so characters
+        // like "$&" in the description are inserted literally instead of as patterns.
+        const buildFinalPrompt = () => {
+            const title = $("title").value.trim();
             const desc = $("desc").value.trim();
+            const template = $("promptTemplate").value;
+            const description = title && desc ? `${title}\n\n${desc}` : (title || desc);
+            const hasPlaceholder = /\{\{\s*TOOL_DESCRIPTION\s*\}\}/.test(template);
+            let finalPrompt = template.replace(/\{\{\s*TOOL_DESCRIPTION\s*\}\}/g, () => description);
+            if (!hasPlaceholder) {
+                // A hand-edited template may have lost the placeholder — keep the description anyway.
+                finalPrompt = template.replace(/\s*$/, "") + (description ? `\n\nTOOL DESCRIPTION\n${description}\n` : "");
+            }
+            return finalPrompt;
+        };
+
+        // Keep the "Final prompt preview" in Advanced Settings in sync with the inputs.
+        const updatePreview = () => {
+            const preview = $("promptPreview");
+            if (preview) preview.value = buildFinalPrompt();
+        };
+        ["title", "desc", "promptTemplate"].forEach((id) => {
+            const el = $(id);
+            if (el) el.addEventListener("input", updatePreview);
+        });
+        updatePreview();
+
+        $("copyPromptBtn").onclick = async () => {
+            const title = $("title").value.trim();
+            const desc = $("desc").value.trim();
+            if (!title) {
+                copyNote(`<span class="warn">⚠️ Add a title first</span>`);
+                $("title").focus();
+                return;
+            }
             if (!desc) {
-                $("stat").innerHTML = `<span class="warn">⚠️ Please enter an app description in Step 1 first.</span>`;
+                copyNote(`<span class="warn">⚠️ Add an app description first</span>`);
                 $("desc").focus();
                 return;
             }
 
-            const template = $("promptTemplate").value;
-            const finalPrompt = template.replace('{{ TOOL_DESCRIPTION }}', desc);
+            const finalPrompt = buildFinalPrompt();
 
             try {
                 await navigator.clipboard.writeText(finalPrompt);
-                $("stat").innerHTML = `<span class="ok">✅ Prompt copied to clipboard! Paste it into your AI.</span>`;
+                popCopyButton();
+                copyNote(`<span class="ok">✅ Prompt copied!</span>`);
             } catch (err) {
-                // Fallback for older browsers
-                $("promptTemplate").value = finalPrompt;
-                $("promptTemplate").select();
+                // Fallback for older browsers / pages without the clipboard permission:
+                // select the filled prompt, copy it, then put the template back.
+                const templateEl = $("promptTemplate");
+                const original = templateEl.value;
+                templateEl.value = finalPrompt;
+                templateEl.select();
                 document.execCommand('copy');
-                $("stat").innerHTML = `<span class="ok">✅ Prompt copied to clipboard! (fallback method)</span>`;
+                templateEl.value = original;
+                popCopyButton();
+                copyNote(`<span class="ok">✅ Prompt copied!</span>`);
             }
         };
 
         // Reset template button
         $("resetTemplateBtn").onclick = () => {
             $("promptTemplate").value = DEFAULT_TEMPLATE;
+            updatePreview();
             $("stat").innerHTML = `<span class="muted">Template reset to default.</span>`;
+        };
+
+        /* ---------- Dev server: write the tool into the site and commit/push ---------- */
+        const slug = (text) => String(text || "").toLowerCase().trim()
+            .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+
+        // Fill the folder id from the title while the user types (until they edit it).
+        let idTouched = false;
+        $("toolId").addEventListener("input", () => { idTouched = true; });
+        $("title").addEventListener("input", () => {
+            if (!idTouched) $("toolId").value = slug($("title").value);
+        });
+        $("commitMsg").value = "Add a new web tool";
+
+        (async () => {
+            try {
+                const answer = await fetch("./api/dev", { cache: "no-store" });
+                if (!answer.ok) return;
+                const info = await answer.json();
+                $("siteStep").hidden = false;
+                if (info.branch) $("siteLog").hidden = false, $("siteLog").textContent = `Dev server ready · branch ${info.branch}${info.dirty ? " · uncommitted changes" : ""}`;
+            } catch {
+                // Static hosting / npx serve: the writer is simply not available.
+            }
+        })();
+
+        $("siteSaveBtn").onclick = async () => {
+            const title = $("title").value.trim();
+            const desc = $("desc").value.trim();
+            const code = $("code").value;
+            const id = $("toolId").value.trim() || slug(title);
+            const log = $("siteLog");
+            const write = (line) => { log.hidden = false; log.textContent += (log.textContent ? "\n" : "") + line; };
+            if (!title || !desc || !code.trim()) {
+                $("stat").innerHTML = `<span class="warn">⚠️ Fill in the title, description and AI code first.</span>`;
+                return;
+            }
+            if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
+                $("stat").innerHTML = `<span class="warn">⚠️ The folder id must be lowercase letters, digits and dashes.</span>`;
+                return;
+            }
+            const button = $("siteSaveBtn");
+            button.disabled = true;
+            log.hidden = false;
+            log.textContent = "";
+            write("Writing…");
+            try {
+                const answer = await fetch("./api/save-tool", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        id, name: title, description: desc,
+                        tags: autoTags(title, desc, code), code,
+                        commitMessage: $("commitMsg").value.trim() || `Add ${title}`,
+                        push: $("pushToggle").checked,
+                    }),
+                });
+                const result = await answer.json().catch(() => ({}));
+                if (!answer.ok) throw new Error(result.error || `HTTP ${answer.status}`);
+                for (const step of result.steps || []) write(`${step.ok ? "✓" : "✗"} ${step.label}${step.detail ? " — " + step.detail : ""}`);
+                if (result.pushed) write("✓ pushed to GitHub");
+                else if (result.committed) write("• committed locally (not pushed)");
+                $("stat").innerHTML = result.ok
+                    ? `<span class="ok">✅ Saved “${esc(title)}” to the site${result.committed ? " and committed" : ""}${result.pushed ? " and pushed" : ""}.</span>`
+                    : `<span class="err">❌ The tool was written but a git step failed — see the log above.</span>`;
+            } catch (e) {
+                write("✗ " + (e.message || String(e)));
+                $("stat").innerHTML = `<span class="err">❌ Could not save to the site (is the dev server running?).</span>`;
+            } finally {
+                button.disabled = false;
+            }
         };
 
         // STEP 4: Preview
@@ -284,9 +518,15 @@ Return ONLY the HTML file in a code block that I can copy and paste.`;
 
         // STEP 4: Save
         $("saveBtn").onclick = () => {
+            const title = $("title").value.trim();
             const desc = $("desc").value.trim();
             const code = $("code").value;
 
+            if (!title) {
+                $("stat").innerHTML = `<span class="warn">⚠️ Give the tool a title in Step 1 first.</span>`;
+                $("title").focus();
+                return;
+            }
             if (!desc) {
                 $("stat").innerHTML = `<span class="err">❌ App description is required.</span>`;
                 $("desc").focus();
@@ -298,8 +538,7 @@ Return ONLY the HTML file in a code block that I can copy and paste.`;
                 return;
             }
 
-            // Auto-generate name from the first line of the description (max 40 chars)
-            const name = desc.split('\n')[0].trim().substring(0, 40) || "Generated Tool";
+            const name = title.substring(0, 40) || "Generated Tool";
             const tags = autoTags(name, desc, code);
 
             let tool;
@@ -316,6 +555,7 @@ Return ONLY the HTML file in a code block that I can copy and paste.`;
                             · <a href="${esc(toolHref(tool))}">Open it</a> · <a href="./index.html">Home</a>`;
 
             // Optional: clear form after successful save
+            $("title").value = "";
             $("desc").value = "";
             $("code").value = "";
             $("previewCard").hidden = true;

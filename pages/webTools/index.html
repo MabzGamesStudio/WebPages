@@ -3,6 +3,7 @@
 
 <head>
     <meta charset="utf-8" />
+    <script src="./js/no-inject.js"></script>
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Web Tools</title>
     <link rel="stylesheet" href="./css/styles.css" />
@@ -48,6 +49,63 @@
             background: var(--panel2, rgba(255, 255, 255, .08));
             outline: none;
         }
+
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, .72);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            z-index: 100;
+        }
+
+        .modal-backdrop[hidden] {
+            display: none;
+        }
+
+        .modal-card {
+            width: min(640px, 100%);
+            max-height: 90vh;
+            overflow: auto;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 18px;
+        }
+
+        .qr-video {
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            background: #000;
+            border-radius: 10px;
+            object-fit: cover;
+        }
+
+        .qr-status {
+            margin-top: 10px;
+            font-size: 14px;
+            color: var(--muted);
+        }
+
+        .qr-status .ok { color: var(--ok, #34d399); }
+        .qr-status .err { color: var(--err, #f87171); }
+
+        .qr-bar {
+            height: 6px;
+            border-radius: 999px;
+            background: var(--bg2);
+            overflow: hidden;
+            margin-top: 8px;
+        }
+
+        .qr-bar>div {
+            height: 100%;
+            width: 0;
+            background: var(--accent);
+            transition: width .2s;
+        }
     </style>
 </head>
 
@@ -65,7 +123,14 @@
                     <button role="menuitem" data-export="qr">📱 QR</button>
                 </div>
             </div>
-            <button class="nav" id="importBtn"><span class="nav-icon">📥</span>Import</button>
+            <div class="dropdown" id="importMenu">
+                <button class="nav" id="importBtn" aria-haspopup="menu" aria-expanded="false"><span
+                        class="nav-icon">📥</span>Import ▾</button>
+                <div class="dropdown-menu" id="importList" role="menu" hidden>
+                    <button role="menuitem" data-import="file">📄 Upload JSON file</button>
+                    <button role="menuitem" data-import="qr">📷 Upload by QR code</button>
+                </div>
+            </div>
         </nav>
     </header>
 
@@ -82,11 +147,30 @@
 
     <footer>Built as a static site · Data stored locally in your browser</footer>
 
+    <!-- Import by QR: the camera reads the looping chunks the QR Studio tool sends. -->
+    <div class="modal-backdrop" id="qrModal" hidden>
+        <div class="modal-card">
+            <h2 style="margin-top:0">Import by QR code</h2>
+            <p class="muted small" style="margin-top:0">Point the camera at the QR code on the sending device.
+                Multi-frame transfers are read as a cycle until every chunk arrives.</p>
+            <video class="qr-video" id="qrVideo" playsinline muted></video>
+            <div class="qr-bar">
+                <div id="qrBar"></div>
+            </div>
+            <div class="qr-status" id="qrStatus">Idle.</div>
+            <div class="row" style="margin-top:12px;justify-content:flex-end">
+                <button class="secondary" id="qrClose">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="./js/lib/jsQR.js"></script>
     <script type="module">
         import { Tools, searchTools, toolHref, localOnlyTools } from "./js/app.js";
+        import { ReceiverCore } from "./js/qr-comm.js";
 
         // Where the QR Studio tool lives (same URL scheme the tool cards already use for site tools).
-        const QR_TOOL_URL = "./tools/qr-tool.html";
+        const QR_TOOL_URL = "./tools/qr-tool/index.html";
 
         /* ---------- Seed manifest if present ---------- */
         (async () => {
@@ -168,20 +252,156 @@
                 location.href = QR_TOOL_URL;
             }
         });
-        document.getElementById("importBtn").onclick = () => {
+        /* ---------- Import: JSON file or a QR code read with the camera ---------- */
+        const importBtn = document.getElementById("importBtn");
+        const importMenuEl = document.getElementById("importList");
+        function setImportMenu(open) {
+            importMenuEl.hidden = !open;
+            importBtn.setAttribute("aria-expanded", String(open));
+            if (open) setMenu(false);
+        }
+        importBtn.onclick = (e) => { e.stopPropagation(); setImportMenu(importMenuEl.hidden); };
+        document.addEventListener("click", (e) => { if (!e.target.closest("#importMenu")) setImportMenu(false); });
+
+        function importJsonFile() {
             const inp = document.createElement("input");
-            inp.type = "file"; inp.accept = "application/json";
+            inp.type = "file"; inp.accept = "application/json,.json";
             inp.onchange = () => {
                 const f = inp.files[0]; if (!f) return;
                 const r = new FileReader();
                 r.onload = () => {
-                    try { const n = Tools.importJSON(r.result); alert(`Imported ${n} tools.`); location.reload(); }
+                    try { const n = Tools.importJSON(String(r.result)); alert(`Imported ${n} tools.`); location.reload(); }
                     catch { alert("Invalid JSON"); }
                 };
                 r.readAsText(f);
             };
             inp.click();
-        };
+        }
+
+        importMenuEl.addEventListener("click", (e) => {
+            const item = e.target.closest("[data-import]");
+            if (!item) return;
+            setImportMenu(false);
+            if (item.dataset.import === "file") importJsonFile();
+            else startQrImport();
+        });
+
+        /* ---------- QR receiver (same protocol the QR Studio tool sends) ---------- */
+        const qrModal = document.getElementById("qrModal");
+        const qrVideo = document.getElementById("qrVideo");
+        const qrStatus = document.getElementById("qrStatus");
+        const qrBar = document.getElementById("qrBar");
+        const decoderCanvas = document.createElement("canvas");
+        const recv = new ReceiverCore();
+        let qrStream = null, qrRaf = 0, qrRunning = false, qrLastError = 0;
+
+        function decodeBase64(text) {
+            const bytes = Uint8Array.from(atob(String(text)), (c) => c.charCodeAt(0));
+            return new TextDecoder().decode(bytes);
+        }
+
+        function qrSay(html) { qrStatus.innerHTML = html; }
+
+        function importTools(list) {
+            const clean = (Array.isArray(list) ? list : []).filter((t) => t && typeof t.id === "string" && typeof t.name === "string")
+                .map(({ _manifest, ...rest }) => rest);
+            if (!clean.length) { qrSay(`<span class="err">That QR does not contain a tool list.</span>`); return; }
+            const n = Tools.importJSON(JSON.stringify(clean));
+            qrSay(`<span class="ok">Imported ${n} tool${n === 1 ? "" : "s"}.</span>`);
+            stopQrImport();
+            setTimeout(() => location.reload(), 700);
+        }
+
+        // A finished transfer is base64 of JSON: either a tool array or a file/text envelope.
+        function acceptTransfer(b64) {
+            let obj = null;
+            try { obj = JSON.parse(decodeBase64(b64)); } catch { }
+            if (Array.isArray(obj)) return importTools(obj);
+            if (obj && Array.isArray(obj.tools)) return importTools(obj.tools);
+            if (obj && obj.kind === "file" && /json/i.test(obj.mime || "")) {
+                try {
+                    const data = String(obj.data || "");
+                    return importTools(JSON.parse(decodeBase64(data.slice(data.indexOf(",") + 1))));
+                } catch { }
+            }
+            qrSay(`<span class="err">The transfer arrived but it is not a tool list (${obj && obj.kind ? obj.kind : "unknown"}).</span>`);
+        }
+
+        function handleQrText(text) {
+            // A single static QR may simply carry the JSON (or its base64).
+            const trimmed = String(text || "").trim();
+            if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+                try {
+                    const parsed = JSON.parse(trimmed);
+                    if (Array.isArray(parsed)) return importTools(parsed);
+                    if (parsed && Array.isArray(parsed.tools)) return importTools(parsed.tools);
+                } catch { /* not raw JSON: fall through to the frame protocol */ }
+            }
+            let frame = null;
+            try { frame = JSON.parse(trimmed); } catch { return; }
+            if (!frame || frame.t !== "D") return;
+            const state = recv.handleData(frame);
+            if (state === "ignored") return;
+            if (state === "done") {
+                qrBar.style.width = "100%";
+                qrSay(`<span class="ok">All chunks received.</span>`);
+                acceptTransfer(recv.assemble());
+                return;
+            }
+            const total = recv.n || 1;
+            const got = recv.got || 0;
+            qrBar.style.width = `${Math.min(100, Math.round((got / total) * 100))}%`;
+            qrSay(`Receiving… ${got}/${total} chunks`);
+        }
+
+        async function startQrImport() {
+            qrModal.hidden = false;
+            recv.reset();
+            qrBar.style.width = "0%";
+            qrSay("Requesting the camera…");
+            try {
+                qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+            } catch (e) {
+                qrSay(`<span class="err">No camera access here — it needs HTTPS or localhost, and permission.</span>`);
+                return;
+            }
+            qrVideo.srcObject = qrStream;
+            try { await qrVideo.play(); } catch { }
+            qrRunning = true;
+            qrSay('Scanning… hold the QR code in view.');
+            qrTick();
+        }
+
+        function qrTick() {
+            if (!qrRunning) return;
+            if (qrVideo.readyState >= 2 && qrVideo.videoWidth) {
+                decoderCanvas.width = qrVideo.videoWidth;
+                decoderCanvas.height = qrVideo.videoHeight;
+                const ctx = decoderCanvas.getContext("2d", { willReadFrequently: true });
+                ctx.drawImage(qrVideo, 0, 0, decoderCanvas.width, decoderCanvas.height);
+                const image = ctx.getImageData(0, 0, decoderCanvas.width, decoderCanvas.height);
+                const found = typeof jsQR === "function" ? jsQR(image.data, image.width, image.height, { inversionAttempts: "dontInvert" }) : null;
+                if (found && found.data) handleQrText(found.data);
+                else if (!recv.id && Date.now() - qrLastError > 2000) {
+                    qrLastError = Date.now();
+                    qrSay("Scanning… hold the QR code in view.");
+                }
+            }
+            qrRaf = requestAnimationFrame(qrTick);
+        }
+
+        function stopQrImport() {
+            qrRunning = false;
+            cancelAnimationFrame(qrRaf);
+            if (qrStream) for (const track of qrStream.getTracks()) track.stop();
+            qrStream = null;
+            qrVideo.srcObject = null;
+            qrModal.hidden = true;
+        }
+
+        document.getElementById("qrClose").onclick = stopQrImport;
+        qrModal.addEventListener("click", (e) => { if (e.target === qrModal) stopQrImport(); });
+        document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !qrModal.hidden) stopQrImport(); });
         async function seedFromManifest() {
             try {
                 const res = await fetch("./tools-manifest.json?t=" + Date.now(), { cache: "no-store" });

@@ -61,17 +61,23 @@
             fail(`No local tool with id <code></code> was found in this browser. It may have been created on another device. <a href="../index.html">Back home</a>.`);
             msg.querySelector("code").textContent = id;
         } else if (tool._manifest) {
-            // Site tool, not a local one: it has a real page.
-            location.replace(`./${encodeURIComponent(tool.id)}.html`);
+            // Site tool, not a local one: it has a real page at tools/<id>/index.html.
+            location.replace(`./${encodeURIComponent(tool.id)}/index.html`);
         } else if (!tool.code) {
             fail(`This tool has no code saved. <a href="../add.html">Add it again</a>.`);
         } else {
             document.title = tool.name || "Tool";
             document.getElementById("title").textContent = "🧰 " + (tool.name || "Tool");
             // Saved code may be a full page or just a fragment; wrap fragments so they render properly.
+            // Build closing tags at runtime — a literal closing tag inside this script would make
+            // Live Server inject its reload script into the middle of the script.
+            const CLOSE_HEAD = '<' + '/head>';
+            const CLOSE_BODY = '<' + '/body>';
+            const CLOSE_HTML = '<' + '/html>';
             const isPage = /<!doctype|<html[\s>]/i.test(tool.code);
             frame.srcdoc = isPage ? tool.code :
-                `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>${tool.code}</body></html>`;
+                '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+                CLOSE_HEAD + '<body>' + tool.code + CLOSE_BODY + CLOSE_HTML;
             frame.hidden = false;
         }
     </script>
