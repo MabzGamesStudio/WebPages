@@ -1,0 +1,12 @@
+{
+    "name": "webpages",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Convenience scripts so the webTools dev server and build can be run from the repository root.",
+    "scripts": {
+        "dev": "npm --prefix webTools run dev",
+        "build": "npm --prefix webTools run build",
+        "build:serve": "npm --prefix webTools run build:serve",
+        "dev:static": "npm --prefix webTools run dev:static"
+    }
+}
