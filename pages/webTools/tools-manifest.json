@@ -1,5 +1,17 @@
 [
   {
+    "id": "add-upload",
+    "name": "Project ZIP Packer",
+    "description": "Select a local project folder, leave out bulky folders, and download a ZIP or single TXT file for sharing or AI-assisted review.",
+    "tags": [
+      "zip",
+      "txt",
+      "project",
+      "file-upload",
+      "ai-prompt"
+    ]
+  },
+  {
     "id": "app-upload",
     "name": "Project ZIP Packer",
     "description": "Select a local project folder and create a ZIP for sharing or AI-assisted review. Exclude bulky folders from the exported ZIP without changing your original files.",
