@@ -116,14 +116,102 @@
             transition: width .2s;
         }
 
-        /* Dev-only "Publish all" button: the nav's display rule would otherwise beat [hidden]. */
+        /* Dev-only "Publish all": the nav's display rule would otherwise beat [hidden]. */
         #publishBtn[hidden] {
             display: none;
         }
 
-        #publishLog {
+        #publishLog,
+        #confirmLog {
             white-space: pre-wrap;
-            max-height: 40vh;
+            max-height: 36vh;
+        }
+
+        /* Manage / selection toolbars */
+        .manage-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            margin-top: 12px;
+        }
+
+        .manage-bar[hidden] {
+            display: none;
+        }
+
+        .manage-bar button {
+            padding: 7px 12px;
+            font-size: 13px;
+        }
+
+        .manage-bar .spacer {
+            flex: 1;
+        }
+
+        /* Selectable cards */
+        .card.selectable {
+            position: relative;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .card.selectable h3 {
+            padding-right: 28px;
+        }
+
+        .card.selectable .pick {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            width: 18px;
+            height: 18px;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+
+        .card.selectable.checked {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 1px var(--accent) inset;
+        }
+
+        .card.selectable.dim {
+            opacity: .4;
+            cursor: default;
+        }
+
+        /* Modal lists (confirm + hidden apps) */
+        .pick-list {
+            list-style: none;
+            margin: 10px 0 0;
+            padding: 0;
+            max-height: 220px;
+            overflow: auto;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+
+        .pick-list li {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            border-bottom: 1px solid var(--border);
+            font-size: 14px;
+        }
+
+        .pick-list li:last-child {
+            border-bottom: 0;
+        }
+
+        .pick-list li span:first-child {
+            flex: 1;
+            overflow-wrap: anywhere;
+        }
+
+        .pick-list li button {
+            padding: 5px 10px;
+            font-size: 12px;
         }
     </style>
 </head>
@@ -161,6 +249,22 @@
                 <input id="q" type="search" placeholder="Search tools (fuzzy + embeddings)…" autofocus style="flex:3" />
                 <button class="secondary" id="rescanBtn" style="flex:0 0 auto">Rescan</button>
             </div>
+            <!-- Manage toolbar: site delete is dev-only; local delete + hide are for everyone. -->
+            <div class="manage-bar" id="manageBar">
+                <button class="secondary" id="siteDeleteBtn" hidden>🗑️ Delete site apps</button>
+                <button class="secondary" id="localDeleteBtn">🧹 Delete local apps</button>
+                <button class="secondary" id="hideBtn">🙈 Hide apps</button>
+                <button class="ghost" id="hiddenBtn" hidden>👁 Hidden (0)</button>
+            </div>
+            <!-- Selection toolbar: shown while picking apps with checkboxes. -->
+            <div class="manage-bar" id="selectBar" hidden>
+                <strong id="selectTitle" class="small"></strong>
+                <span class="spacer"></span>
+                <span class="small muted" id="selCount">0 selected</span>
+                <button class="secondary" id="selectAllBtn">Select all</button>
+                <button class="danger" id="selectActionBtn" disabled>Delete selected</button>
+                <button class="ghost" id="selectCancelBtn">Cancel</button>
+            </div>
             <div id="results" class="grid" style="margin-top:12px"></div>
         </section>
     </main>
@@ -197,12 +301,51 @@
             </div>
         </div>
     </div>
+    <!-- Confirm modal: site delete (with git log), local delete, or hide. -->
+    <div class="modal-backdrop" id="confirmModal" hidden>
+        <div class="modal-card">
+            <h2 style="margin-top:0" id="confirmTitle">Are you sure?</h2>
+            <p class="muted small" style="margin-top:0" id="confirmBody"></p>
+            <ul class="pick-list" id="confirmList"></ul>
+            <pre id="confirmLog" hidden></pre>
+            <div class="qr-status" id="confirmStatus"></div>
+            <div class="row" style="margin-top:12px;justify-content:flex-end">
+                <button class="secondary" id="confirmCancel">Cancel</button>
+                <button class="danger" id="confirmOk">Delete</button>
+            </div>
+        </div>
+    </div>
+    <!-- Hidden apps: unhide them again (hiding is per-browser, nothing is deleted). -->
+    <div class="modal-backdrop" id="hiddenModal" hidden>
+        <div class="modal-card">
+            <h2 style="margin-top:0">Hidden apps</h2>
+            <p class="muted small" style="margin-top:0">These apps are hidden on this device only. They stay saved
+                and can be shown again at any time.</p>
+            <ul class="pick-list" id="hiddenList"></ul>
+            <div class="row" style="margin-top:12px;justify-content:flex-end">
+                <button class="secondary" id="unhideAllBtn">Unhide all</button>
+                <button class="secondary" id="hiddenClose">Close</button>
+            </div>
+        </div>
+    </div>
     <script src="./js/lib/jsQR.js"></script>
     <script type="module">
         import { Tools, searchTools, toolHref, localOnlyTools } from "./js/app.js";
         import { ReceiverCore } from "./js/qr-comm.js";
         // Where the QR Studio tool lives (same URL scheme the tool cards already use for site tools).
         const QR_TOOL_URL = "./tools/qr-tool/index.html";
+        /* ---------- Hidden apps (per-browser) + selection mode state ---------- */
+        const HIDDEN_KEY = "webtools.hidden.v1";
+        function hiddenIds() {
+            try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]")); } catch { return new Set(); }
+        }
+        function saveHidden(set) {
+            try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...set])); } catch { }
+        }
+        let mode = null;                 // null | "site" | "local" | "hide"
+        const selected = new Set();
+        let lastDocs = [];               // docs currently rendered (after hidden filter + search)
+        const isEligible = (doc, m) => m === "hide" ? true : (m === "site" ? !!doc._manifest : !doc._manifest);
         /* ---------- Seed manifest if present ---------- */
         (async () => {
             try {
@@ -222,19 +365,52 @@
                 }
             } catch { }
         })();
-        /* ---------- Search ---------- */
-        function render(list) {
-            const el = document.getElementById("results");
-            if (!list.length) {
-                el.innerHTML = `<div class="muted">No tools yet. <a href="./add.html">Add one</a>.</div>`;
-                return;
-            }
-            el.innerHTML = list.map(({ doc }) => `
-<a class="card" href="${escape(toolHref(doc))}" style="text-decoration:none;color:inherit">
+        /* ---------- Search + card rendering ---------- */
+        function cardInner(doc) {
+            return `
 <h3 style="margin:0 0 6px">${escape(doc.name)}</h3>
 <div class="muted small">${escape(doc.description || "")}</div>
-<div style="margin-top:8px">${(doc.tags || []).map(t => `<span class="tag">${escape(t)}</span>`).join("")}</div>
-</a>`).join("");
+<div style="margin-top:8px"><span class="tag">${doc._manifest ? "site" : "local"}</span>${(doc.tags || []).map(t => `<span class="tag">${escape(t)}</span>`).join("")}</div>`;
+        }
+        function render(list) {
+            const el = document.getElementById("results");
+            const hidden = hiddenIds();
+            const visible = list.filter(({ doc }) => !hidden.has(doc.id));
+            lastDocs = visible.map(x => x.doc);
+            updateHiddenBtn();
+            if (!visible.length) {
+                el.innerHTML = `<div class="muted">No tools${hidden.size ? " visible (some are hidden)" : " yet"}. <a href="./add.html">Add one</a>.</div>`;
+                return;
+            }
+            if (!mode) {
+                el.innerHTML = visible.map(({ doc }) => `
+<a class="card" href="${escape(toolHref(doc))}" style="text-decoration:none;color:inherit">${cardInner(doc)}</a>`).join("");
+                return;
+            }
+            // Selection mode: cards become checkbox tiles; ineligible apps are dimmed.
+            el.innerHTML = "";
+            for (const { doc } of visible) {
+                const eligible = isEligible(doc, mode);
+                const card = document.createElement("div");
+                card.className = "card selectable" + (eligible ? "" : " dim") + (selected.has(doc.id) ? " checked" : "");
+                card.innerHTML = cardInner(doc);
+                if (eligible) {
+                    const cb = document.createElement("input");
+                    cb.type = "checkbox";
+                    cb.className = "pick";
+                    cb.checked = selected.has(doc.id);
+                    cb.setAttribute("aria-label", `Select ${doc.name}`);
+                    card.appendChild(cb);
+                    card.addEventListener("click", (e) => {
+                        if (e.target !== cb) cb.checked = !cb.checked;
+                        if (cb.checked) selected.add(doc.id); else selected.delete(doc.id);
+                        card.classList.toggle("checked", cb.checked);
+                        updateSelCount();
+                    });
+                }
+                el.appendChild(card);
+            }
+            updateSelCount();
         }
         function escape(s) { return (s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])) }
         let debounce;
@@ -444,22 +620,22 @@
             btn.textContent = n ? `Added ${n}` : "Up to date";
             setTimeout(() => { btn.textContent = "Rescan"; }, 1500);
         };
-        /* ---------- Dev-only: Publish ALL local tools (write files + manifest + add/commit/push) ----------
-        Reuses the dev server's existing POST /api/save-tool endpoint once per tool. Each call writes
-        tools/<id>/index.html (adding TOOL_META when missing), runs the build — which regenerates
-        tools-manifest.json in both the source tree and pages/webTools — then git add / commit / push. */
+        /* ---------- Dev-only: Publish ALL local tools (write files + manifest + add/commit/push) ---------- */
         const publishBtn = document.getElementById("publishBtn");
         const publishModal = document.getElementById("publishModal");
         const publishLog = document.getElementById("publishLog");
         const publishStatus = document.getElementById("publishStatus");
         const publishClose = document.getElementById("publishClose");
         let publishing = false;
-        // The button only appears when the page is served by `npm run dev` (dev-server.mjs).
-        // On GitHub Pages, `npm run dev:static` or Live Server the fetch fails and it stays hidden.
+        // Dev-only buttons appear only when the page is served by `npm run dev` (dev-server.mjs).
+        // On GitHub Pages, `npm run dev:static` or Live Server the fetch fails and they stay hidden.
         (async () => {
             try {
                 const res = await fetch("./api/dev", { cache: "no-store" });
-                if (res.ok) publishBtn.hidden = false;
+                if (res.ok) {
+                    publishBtn.hidden = false;
+                    document.getElementById("siteDeleteBtn").hidden = false;
+                }
             } catch { /* static hosting: writer unavailable */ }
         })();
         const slugify = (s) => String(s || "").toLowerCase().trim()
@@ -474,7 +650,6 @@
         document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !publishModal.hidden && !publishing) publishModal.hidden = true; });
         publishBtn.onclick = async () => {
             if (publishing) return;
-            // Every locally saved tool that actually has code (manifest-seeded site tools have none).
             const locals = Tools.list().filter(t => !t._manifest && t.code && t.code.trim());
             if (!locals.length) { alert("No locally saved tools to publish."); return; }
             if (!confirm(`Publish ${locals.length} local tool${locals.length === 1 ? "" : "s"} to the website?\n\nEach tool is written to tools/<id>/index.html, tools-manifest.json is rebuilt, and every tool is committed and pushed to GitHub automatically.`)) return;
@@ -483,8 +658,6 @@
             publishModal.hidden = false;
             publishLog.textContent = "";
             publishSay("Publishing…");
-            // Folder ids come from the tool names (local ids like "t_ab12cd" are not folder-friendly);
-            // keep them unique within this batch.
             const used = new Set();
             const jobs = locals.map(t => {
                 const base = slugify(t.name) || (/^[a-z0-9][a-z0-9-]*$/.test(t.id) ? t.id : "tool");
@@ -508,7 +681,7 @@
                             tags: tool.tags || [],
                             code: tool.code,
                             commitMessage: `Add ${tool.name} (publish all)`,
-                            push: true,   // write → build (manifest) → git add → commit → push, per tool
+                            push: true,
                         }),
                     });
                     const result = await res.json().catch(() => ({}));
@@ -525,13 +698,10 @@
                     publishWrite(`   ✗ ${e.message || e}`);
                 }
             }
-            // Point published tools at their new site pages: re-id them to the folder id and flag them
-            // as site tools so Home shows no duplicates and Export stops treating them as local-only.
-            // The code is kept in localStorage as a backup; toolHref prefers the real page anyway.
             if (saved.length) {
                 let list = Tools.list();
                 for (const { tool, id } of saved) {
-                    list = list.filter(t => t.id !== id || t.id === tool.id);   // drop a stale manifest entry with the same id
+                    list = list.filter(t => t.id !== id || t.id === tool.id);
                     const cur = list.find(t => t.id === tool.id);
                     if (cur) { cur.id = id; cur._manifest = true; }
                 }
@@ -546,6 +716,225 @@
             publishing = false;
             publishBtn.disabled = false;
         };
+        /* ---------- Manage apps: select with checkboxes → action button → confirm modal ---------- */
+        const manageBar = document.getElementById("manageBar");
+        const selectBar = document.getElementById("selectBar");
+        const selectTitle = document.getElementById("selectTitle");
+        const selectActionBtn = document.getElementById("selectActionBtn");
+        const confirmModal = document.getElementById("confirmModal");
+        const confirmTitle = document.getElementById("confirmTitle");
+        const confirmBody = document.getElementById("confirmBody");
+        const confirmList = document.getElementById("confirmList");
+        const confirmLog = document.getElementById("confirmLog");
+        const confirmStatus = document.getElementById("confirmStatus");
+        const confirmOk = document.getElementById("confirmOk");
+        const confirmCancel = document.getElementById("confirmCancel");
+        const hiddenModal = document.getElementById("hiddenModal");
+        let confirmBusy = false;
+        function updateSelCount() {
+            const n = selected.size;
+            document.getElementById("selCount").textContent = `${n} selected`;
+            selectActionBtn.disabled = !n;
+            const elig = lastDocs.filter(d => isEligible(d, mode));
+            const all = elig.length > 0 && elig.every(d => selected.has(d.id));
+            document.getElementById("selectAllBtn").textContent = all ? "Select none" : "Select all";
+        }
+        function updateHiddenBtn() {
+            const n = hiddenIds().size;
+            const b = document.getElementById("hiddenBtn");
+            b.hidden = !n;
+            b.textContent = `👁 Hidden (${n})`;
+        }
+        async function enterMode(m) {
+            const hidden = hiddenIds();
+            const count = Tools.list().filter(t => !hidden.has(t.id) && isEligible(t, m)).length;
+            if (!count) {
+                alert(m === "site" ? "No site apps to delete." : m === "local" ? "No local apps to delete." : "No apps to hide.");
+                return;
+            }
+            mode = m;
+            selected.clear();
+            manageBar.hidden = true;
+            selectBar.hidden = false;
+            selectTitle.textContent = m === "site" ? "Delete apps from the website" : m === "local" ? "Delete local apps" : "Hide apps on this device";
+            selectActionBtn.textContent = m === "hide" ? "🙈 Hide selected" : "🗑️ Delete selected";
+            selectActionBtn.className = m === "hide" ? "secondary" : "danger";
+            render(await searchTools(document.getElementById("q").value));
+        }
+        async function exitMode() {
+            mode = null;
+            selected.clear();
+            selectBar.hidden = true;
+            manageBar.hidden = false;
+            render(await searchTools(document.getElementById("q").value));
+        }
+        document.getElementById("siteDeleteBtn").onclick = () => enterMode("site");
+        document.getElementById("localDeleteBtn").onclick = () => enterMode("local");
+        document.getElementById("hideBtn").onclick = () => enterMode("hide");
+        document.getElementById("selectCancelBtn").onclick = exitMode;
+        document.getElementById("selectAllBtn").onclick = async () => {
+            const elig = lastDocs.filter(d => isEligible(d, mode));
+            const all = elig.length > 0 && elig.every(d => selected.has(d.id));
+            if (all) elig.forEach(d => selected.delete(d.id));
+            else elig.forEach(d => selected.add(d.id));
+            render(await searchTools(document.getElementById("q").value));
+        };
+        /* ---------- Confirm modal ---------- */
+        function openConfirm() {
+            if (!mode || !selected.size) return;
+            const docs = Tools.list().filter(t => selected.has(t.id));
+            const n = docs.length;
+            const plural = n === 1 ? "" : "s";
+            if (mode === "site") {
+                confirmTitle.textContent = `Delete ${n} app${plural} from the website?`;
+                confirmBody.textContent = "Their folders under tools/ are deleted, tools-manifest.json is rebuilt, and the change is committed and pushed to GitHub automatically. This cannot be undone from the browser.";
+                confirmOk.textContent = "Delete, commit & push";
+                confirmOk.className = "danger";
+            } else if (mode === "local") {
+                const allLocal = Tools.list().filter(t => !t._manifest);
+                const isAll = allLocal.length > 0 && allLocal.every(t => selected.has(t.id));
+                confirmTitle.textContent = isAll ? "Delete ALL local apps?" : `Delete ${n} local app${plural}?`;
+                confirmBody.textContent = "They are removed from this browser's storage only — site apps are not touched. Export them first if you want a backup. This cannot be undone.";
+                confirmOk.textContent = "Delete";
+                confirmOk.className = "danger";
+            } else {
+                confirmTitle.textContent = `Hide ${n} app${plural} on this device?`;
+                confirmBody.textContent = "Hidden apps stay saved and disappear only from this browser's Home list. Use the Hidden button to show them again.";
+                confirmOk.textContent = "Hide";
+                confirmOk.className = "secondary";
+            }
+            confirmList.innerHTML = "";
+            for (const t of docs) {
+                const li = document.createElement("li");
+                const name = document.createElement("span");
+                name.textContent = t.name || t.id;
+                const tag = document.createElement("span");
+                tag.className = "tag";
+                tag.textContent = t._manifest ? "site" : "local";
+                li.append(name, tag);
+                confirmList.appendChild(li);
+            }
+            confirmLog.hidden = true;
+            confirmLog.textContent = "";
+            confirmStatus.textContent = "";
+            confirmOk.hidden = false;
+            confirmOk.disabled = false;
+            confirmCancel.disabled = false;
+            confirmCancel.textContent = "Cancel";
+            confirmModal.hidden = false;
+        }
+        function closeConfirm() {
+            if (confirmBusy) return;
+            confirmModal.hidden = true;
+            confirmCancel.textContent = "Cancel";
+            confirmOk.hidden = false;
+        }
+        selectActionBtn.onclick = openConfirm;
+        confirmCancel.onclick = closeConfirm;
+        confirmModal.addEventListener("click", (e) => { if (e.target === confirmModal) closeConfirm(); });
+        confirmOk.onclick = async () => {
+            if (confirmBusy || !mode || !selected.size) return;
+            if (mode === "site") {
+                // Delete on disk via the dev server, then git add / commit / push — all in one call.
+                confirmBusy = true;
+                confirmOk.disabled = true;
+                confirmCancel.disabled = true;
+                confirmLog.hidden = false;
+                confirmLog.textContent = "";
+                confirmStatus.textContent = "Deleting…";
+                const ids = [...selected];
+                const names = Tools.list().filter(t => selected.has(t.id)).map(t => t.name || t.id);
+                const write = (line) => { confirmLog.textContent += (confirmLog.textContent ? "\n" : "") + line; confirmLog.scrollTop = confirmLog.scrollHeight; };
+                try {
+                    const res = await fetch("./api/delete-tools", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({
+                            ids,
+                            commitMessage: `Remove ${names.slice(0, 5).join(", ")}${names.length > 5 ? ", …" : ""}`,
+                            push: true,
+                        }),
+                    });
+                    const result = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(result.error || `HTTP ${res.status}`);
+                    for (const step of result.steps || []) write(`${step.ok ? "✓" : "✗"} ${step.label}${step.detail ? " — " + step.detail : ""}`);
+                    // Drop the deleted apps from this browser's list (and from hidden) so Home matches the site.
+                    const removed = new Set(result.deleted || ids);
+                    Tools.save(Tools.list().filter(t => !removed.has(t.id)));
+                    const hid = hiddenIds();
+                    for (const id of removed) hid.delete(id);
+                    saveHidden(hid);
+                    confirmStatus.innerHTML = result.ok
+                        ? `<span class="ok">✅ Deleted${result.committed ? ", committed" : ""}${result.pushed ? " and pushed" : ""}.</span>`
+                        : `<span class="warn">⚠ Files deleted but a git step failed — see the log.</span>`;
+                    await exitMode();
+                    confirmOk.hidden = true;
+                    confirmCancel.disabled = false;
+                    confirmCancel.textContent = "Done";
+                } catch (e) {
+                    write(`✗ ${e.message || e}`);
+                    confirmStatus.innerHTML = `<span class="err">❌ Could not delete (is npm run dev running?).</span>`;
+                    confirmOk.disabled = false;
+                    confirmCancel.disabled = false;
+                } finally {
+                    confirmBusy = false;
+                }
+            } else if (mode === "local") {
+                Tools.save(Tools.list().filter(t => !selected.has(t.id)));
+                closeConfirm();
+                await exitMode();
+            } else if (mode === "hide") {
+                const hid = hiddenIds();
+                for (const id of selected) hid.add(id);
+                saveHidden(hid);
+                closeConfirm();
+                await exitMode();
+            }
+        };
+        /* ---------- Hidden apps list (unhide) ---------- */
+        function renderHiddenList() {
+            const hid = hiddenIds();
+            const ul = document.getElementById("hiddenList");
+            ul.innerHTML = "";
+            const byId = new Map(Tools.list().map(t => [t.id, t]));
+            for (const id of hid) {
+                const t = byId.get(id);
+                const li = document.createElement("li");
+                const name = document.createElement("span");
+                name.textContent = t ? (t.name || id) : id;
+                const tag = document.createElement("span");
+                tag.className = "tag";
+                tag.textContent = t ? (t._manifest ? "site" : "local") : "gone";
+                const btn = document.createElement("button");
+                btn.className = "secondary";
+                btn.textContent = "Unhide";
+                btn.onclick = async () => {
+                    const s = hiddenIds();
+                    s.delete(id);
+                    saveHidden(s);
+                    renderHiddenList();
+                    render(await searchTools(document.getElementById("q").value));
+                    if (!s.size) hiddenModal.hidden = true;
+                };
+                li.append(name, tag, btn);
+                ul.appendChild(li);
+            }
+        }
+        document.getElementById("hiddenBtn").onclick = () => { renderHiddenList(); hiddenModal.hidden = false; };
+        document.getElementById("hiddenClose").onclick = () => { hiddenModal.hidden = true; };
+        document.getElementById("unhideAllBtn").onclick = async () => {
+            saveHidden(new Set());
+            hiddenModal.hidden = true;
+            render(await searchTools(document.getElementById("q").value));
+        };
+        hiddenModal.addEventListener("click", (e) => { if (e.target === hiddenModal) hiddenModal.hidden = true; });
+        document.addEventListener("keydown", (e) => {
+            if (e.key !== "Escape") return;
+            if (!confirmModal.hidden) { closeConfirm(); return; }
+            if (!hiddenModal.hidden) { hiddenModal.hidden = true; return; }
+            if (mode) exitMode();
+        });
+        updateHiddenBtn();
     </script>
 </body>
 

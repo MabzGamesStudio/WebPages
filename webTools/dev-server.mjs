@@ -1,273 +1,229 @@
 #!/usr/bin/env node
-// Local development server for webTools.
-//
-// Besides serving the site (so `npm run dev` works exactly like a static host), it accepts
-// two write endpoints used by add.html's "Save to the website" section:
-//
-//   GET  /api/dev        -> { ok, branch, dirty, lastCommit }        (is writing available?)
-//   POST /api/save-tool  -> writes tools/<id>/index.html, runs the build, then
-//                           `git add webTools pages/webTools`, `git commit`, and optionally
-//                           `git push` (all relative to the repository root).
-//
-// It binds to 127.0.0.1 only: this server can run git, so it must never be exposed.
-import http from "node:http";
-import { readFile, writeFile, mkdir, stat, readdir } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { extname, join, normalize, resolve, sep } from "node:path";
+// webTools dev server — static files + write API.
+//   GET  /api/dev          → { ok, branch, dirty }
+//   POST /api/save-tool    → write tools/<id>/index.html, rebuild, git add/commit/push
+//   POST /api/delete-tools → delete tools/<id>/ folders, rebuild, git add/commit/push
+// Binds to 127.0.0.1 only. Default port 5502 (PORT env to override); if busy it tries the
+// next free port (up to 12). /webTools/... URLs redirect to /... (Live Server style).
+import { createServer } from "node:http";
+import { readFile, writeFile, mkdir, rm, stat } from "node:fs/promises";
+import { join, dirname, extname, resolve, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
-const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)));
-const REPO = resolve(ROOT, "..");
-// 5501 is VS Code Live Server's port (see .vscode/settings.json), so default to 5502 to
-// avoid the two servers fighting over the same port. PORT still overrides.
-const PORT = Number(process.env.PORT || 5502);
+const exec = promisify(execFile);
+const ROOT = dirname(fileURLToPath(import.meta.url));   // webTools/
+const REPO = resolve(ROOT, "..");                       // repository root
 const HOST = "127.0.0.1";
-const MAX_BODY = 8 * 1024 * 1024;
+const START_PORT = Number(process.env.PORT) || 5502;
+const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+const MAX_BODY = 12 * 1024 * 1024;
 
-const TYPES = {
+const MIME = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".mjs": "text/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8",
-    ".svg": "image/svg+xml",
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
-    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
     ".ico": "image/x-icon",
-    ".woff2": "font/woff2",
+    ".webp": "image/webp",
     ".txt": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".map": "application/json",
 };
 
-function run(command, args, cwd) {
-    return new Promise((resolveRun) => {
-        execFile(command, args, { cwd, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
-            resolveRun({
-                ok: !error,
-                stdout: String(stdout || "").trim(),
-                stderr: String(stderr || "").trim(),
-                error: error ? String(error.message || error) : undefined,
-            });
-        });
-    });
-}
+const git = (...args) => exec("git", args, { cwd: REPO, maxBuffer: 16 * 1024 * 1024 });
 
-async function git(args) {
-    return run("git", args, REPO);
-}
-
-const slug = (text) =>
-    String(text || "")
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 48);
-
-function json(res, status, body) {
-    const text = JSON.stringify(body);
-    res.writeHead(status, {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store",
-        "content-length": Buffer.byteLength(text),
-    });
-    res.end(text);
+// One reported step: { ok, label, detail } — the shape add.html / index.html print.
+async function step(label, fn) {
+    try {
+        const r = await fn();
+        const text = typeof r === "string" ? r : [r && r.stdout, r && r.stderr].filter(Boolean).join("\n");
+        const lines = String(text).trim().split("\n").filter(Boolean);
+        return { ok: true, label, detail: lines[lines.length - 1] || "" };
+    } catch (e) {
+        const detail = [e.stdout, e.stderr, e.message].filter(Boolean).join(" ").trim().replace(/\s+/g, " ").slice(0, 400);
+        return { ok: false, label, detail };
+    }
 }
 
 function readBody(req) {
-    return new Promise((resolveBody, rejectBody) => {
+    return new Promise((res, rej) => {
         let size = 0;
         const chunks = [];
-        req.on("data", (chunk) => {
-            size += chunk.length;
-            if (size > MAX_BODY) {
-                rejectBody(new Error("Body too large"));
-                req.destroy();
-                return;
-            }
-            chunks.push(chunk);
+        req.on("data", (c) => {
+            size += c.length;
+            if (size > MAX_BODY) { rej(new Error("Body too large")); req.destroy(); return; }
+            chunks.push(c);
         });
-        req.on("end", () => {
-            try {
-                resolveBody(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {});
-            } catch {
-                rejectBody(new Error("Body is not valid JSON"));
-            }
-        });
-        req.on("error", rejectBody);
+        req.on("end", () => res(Buffer.concat(chunks).toString("utf8")));
+        req.on("error", rej);
     });
 }
 
-/** A tool file: the AI's HTML with a TOOL_META block the build reads. */
-function toolFile({ id, name, description, tags, code }) {
-    const meta = { id, name, description, tags };
-    const comment = `<!-- TOOL_META\n${JSON.stringify(meta, null, 2)}\n-->`;
-    let html = String(code || "");
-    if (/<!--\s*TOOL_META/i.test(html)) return { html, replaced: false };
-    // Put the metadata inside <head> when the code is a full document; otherwise wrap the
-    // fragment into a document first (the build and the runner accept both).
-    if (/<\/head>/i.test(html)) {
-        html = html.replace(/<\/head>/i, `${comment}\n</head>`);
-    } else if (/<!doctype|<html[\s>]/i.test(html)) {
-        html = html.replace(/<head([^>]*)>/i, `<head$1>\n${comment}`).replace(/<body([^>]*)>/i, `<body$1>\n${comment}`);
-        if (!/<!--\s*TOOL_META/i.test(html)) html = `${comment}\n${html}`;
-    } else {
-        html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n${comment}\n</head><body>${html}</body></html>`;
-    }
-    return { html, replaced: true };
+function sendJSON(res, code, obj) {
+    res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(JSON.stringify(obj));
 }
 
-const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+// Add a TOOL_META block when the AI output lacks one (the build reads it for the manifest).
+function withMeta(code, meta) {
+    if (/<!--\s*TOOL_META/i.test(code)) return code;
+    const block = `<!-- TOOL_META\n${JSON.stringify(meta, null, 2)}\n-->\n`;
+    return /<!doctype[^>]*>/i.test(code) ? code.replace(/<!doctype[^>]*>/i, (m) => m + "\n" + block) : block + code;
+}
 
-    if (url.pathname === "/api/dev" && req.method === "GET") {
-        const branch = await git(["rev-parse", "--abbrev-ref", "HEAD"]);
-        const status = await git(["status", "--porcelain", "--", "webTools", "pages/webTools"]);
-        const last = await git(["log", "-1", "--pretty=%h %s"]);
-        return json(res, 200, {
-            ok: true,
-            branch: branch.ok ? branch.stdout : "",
-            dirty: Boolean(status.ok && status.stdout),
-            lastCommit: last.ok ? last.stdout : "",
+const buildStep = () =>
+    step("Rebuild site (node build.js)", () => exec(process.execPath, ["build.js"], { cwd: ROOT, maxBuffer: 16 * 1024 * 1024 }));
+
+// git add (stages writes AND deletions) → commit → optional push.
+async function gitSteps(message, push) {
+    const steps = [];
+    steps.push(await step("git add webTools pages/webTools", () => git("add", "-A", "--", "webTools", "pages/webTools")));
+    let staged = false;
+    try { await git("diff", "--cached", "--quiet"); } catch { staged = true; }   // exit 1 = changes staged
+    let committed = false, pushed = false;
+    if (!staged) {
+        steps.push({ ok: true, label: "git commit", detail: "nothing to commit" });
+    } else {
+        const c = await step("git commit", () => git("commit", "-m", message));
+        steps.push(c);
+        committed = c.ok;
+        if (push) {
+            if (committed) {
+                const p = await step("git push", () => git("push"));
+                steps.push(p);
+                pushed = p.ok;
+            } else {
+                steps.push({ ok: false, label: "git push", detail: "skipped — commit failed" });
+            }
+        }
+    }
+    return { steps, committed, pushed };
+}
+
+/* ---------- API ---------- */
+async function apiDev(res) {
+    let branch = "", dirty = false;
+    try { branch = (await git("rev-parse", "--abbrev-ref", "HEAD")).stdout.trim(); } catch { }
+    try { dirty = Boolean((await git("status", "--porcelain")).stdout.trim()); } catch { }
+    sendJSON(res, 200, { ok: true, branch, dirty });
+}
+
+async function apiSaveTool(req, res) {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch { return sendJSON(res, 400, { ok: false, error: "Invalid JSON body" }); }
+    const { id, name, description = "", tags = [], code, commitMessage, push = true } = body || {};
+    if (!ID_RE.test(String(id || ""))) return sendJSON(res, 400, { ok: false, error: "id must be lowercase letters, digits and dashes" });
+    if (!name || !String(code || "").trim()) return sendJSON(res, 400, { ok: false, error: "name and code are required" });
+
+    const steps = [];
+    steps.push(await step(`Write tools/${id}/index.html`, async () => {
+        const dir = join(ROOT, "tools", id);
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, "index.html"), withMeta(String(code), { name, description, tags }), "utf8");
+        return "";
+    }));
+    if (!steps[0].ok) return sendJSON(res, 500, { ok: false, steps, error: steps[0].detail });
+
+    steps.push(await buildStep());
+    const g = await gitSteps(commitMessage || `Add ${name}`, Boolean(push));
+    steps.push(...g.steps);
+    sendJSON(res, 200, { ok: steps.every((s) => s.ok), steps, committed: g.committed, pushed: g.pushed });
+}
+
+async function apiDeleteTools(req, res) {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch { return sendJSON(res, 400, { ok: false, error: "Invalid JSON body" }); }
+    const ids = Array.isArray(body && body.ids) ? body.ids.map(String) : [];
+    if (!ids.length || ids.length > 200) return sendJSON(res, 400, { ok: false, error: "ids must be a non-empty array (max 200)" });
+
+    const steps = [];
+    const deleted = [];
+    for (const id of ids) {
+        if (!ID_RE.test(id)) { steps.push({ ok: false, label: `Delete tools/${id}`, detail: "invalid id" }); continue; }
+        const dir = join(ROOT, "tools", id);   // ID_RE rules out path traversal
+        const s = await step(`Delete tools/${id}/`, async () => {
+            const info = await stat(dir);
+            if (!info.isDirectory()) throw new Error("not a tool folder");
+            await rm(dir, { recursive: true, force: true });
+            return "";
         });
+        steps.push(s);
+        if (s.ok) deleted.push(id);
     }
 
-    if (url.pathname === "/api/save-tool" && req.method === "POST") {
-        let body;
-        try {
-            body = await readBody(req);
-        } catch (error) {
-            return json(res, 400, { ok: false, error: error.message });
-        }
-        const id = slug(body.id || body.name);
-        if (!id) return json(res, 400, { ok: false, error: "The tool needs a folder id" });
-        const name = String(body.name || "").trim().slice(0, 120);
-        if (!name) return json(res, 400, { ok: false, error: "The tool needs a name" });
-        if (!String(body.code || "").trim()) return json(res, 400, { ok: false, error: "There is no code to save" });
+    if (!deleted.length) return sendJSON(res, 200, { ok: false, steps, committed: false, pushed: false, deleted });
 
-        const steps = [];
-        const toolDir = join(ROOT, "tools", id);
-        // Never write outside tools/: the id is a slug, but check the resolved path anyway.
-        if (!resolve(toolDir).startsWith(join(ROOT, "tools") + sep)) {
-            return json(res, 400, { ok: false, error: "Bad tool id" });
-        }
-        try {
-            await mkdir(toolDir, { recursive: true });
-            const file = toolFile({ id, name, description: String(body.description || ""), tags: Array.isArray(body.tags) ? body.tags : [], code: body.code });
-            await writeFile(join(toolDir, "index.html"), file.html, "utf8");
-            steps.push({ ok: true, label: `wrote tools/${id}/index.html`, detail: file.replaced ? "added the TOOL_META block" : "" });
-        } catch (error) {
-            steps.push({ ok: false, label: "write tools file", detail: error.message });
-            return json(res, 500, { ok: false, steps, error: "Could not write the tool file" });
-        }
+    steps.push(await buildStep());   // regenerates tools-manifest.json without the deleted tools
+    const msg = (body && body.commitMessage) ||
+        `Remove ${deleted.length} tool${deleted.length === 1 ? "" : "s"}: ${deleted.slice(0, 5).join(", ")}${deleted.length > 5 ? ", …" : ""}`;
+    const g = await gitSteps(msg, !body || body.push !== false);
+    steps.push(...g.steps);
+    sendJSON(res, 200, { ok: steps.every((s) => s.ok), steps, committed: g.committed, pushed: g.pushed, deleted });
+}
 
-        // Rebuild the publishable site (pages/webTools + tools-manifest.json).
-        const build = await run(process.execPath, ["build.js"], ROOT);
-        steps.push({ ok: build.ok, label: "npm run build (pages/webTools)", detail: build.ok ? "" : (build.stderr || build.error) });
-        if (!build.ok) return json(res, 500, { ok: false, steps, error: "The build failed" });
-
-        // Stage only the site paths: other local changes stay untouched.
-        const add = await git(["add", "--", "webTools", "pages/webTools"]);
-        steps.push({ ok: add.ok, label: "git add webTools pages/webTools", detail: add.ok ? "" : (add.stderr || add.error) });
-        if (!add.ok) return json(res, 500, { ok: false, steps, error: "git add failed" });
-
-        let committed = false;
-        let pushed = false;
-        const message = String(body.commitMessage || `Add ${name}`).trim().slice(0, 200);
-        const staged = await git(["diff", "--cached", "--quiet", "--", "webTools", "pages/webTools"]);
-        if (body.commit === false) {
-            steps.push({ ok: true, label: "written and built (commit skipped)", detail: "commit: false" });
-        } else if (!staged.ok) {
-            const commit = await git(["commit", "-m", message, "--", "webTools", "pages/webTools"]);
-            committed = commit.ok;
-            steps.push({ ok: commit.ok, label: `git commit -m "${message}"`, detail: commit.ok ? (commit.stdout.split("\n")[0] || "") : (commit.stderr || commit.error) });
-        } else {
-            steps.push({ ok: true, label: "nothing new to commit", detail: "the tool was already committed" });
-        }
-
-        if (body.push !== false && committed) {
-            const push = await git(["push"]);
-            pushed = push.ok;
-            steps.push({ ok: push.ok, label: "git push", detail: push.ok ? "" : (push.stderr || push.error) });
-        }
-
-        const ok = committed || !steps.some((step) => !step.ok);
-        return json(res, 200, { ok, steps, committed, pushed, id });
-    }
-
-    // Static site.
-    let pathname;
+/* ---------- static files + routing ---------- */
+async function handler(req, res) {
     try {
-        pathname = decodeURIComponent(url.pathname);
-    } catch {
-        res.writeHead(400).end("Bad path");
-        return;
-    }
-    // Tolerate URLs that include the folder name. VS Code Live Server serves the repository
-    // root, so its URLs look like /webTools/index.html; this server serves webTools/ as its
-    // root. Redirect /webTools/... -> /... so both URL styles work.
-    if (pathname === "/webTools" || pathname.startsWith("/webTools/")) {
-        const rest = pathname.slice("/webTools".length) || "/";
-        res.writeHead(302, { location: rest + url.search });
-        return res.end();
-    }
-    if (pathname === "/") pathname = "/index.html";
-    const file = normalize(join(ROOT, pathname));
-    if (!file.startsWith(ROOT + sep) && file !== ROOT) {
-        res.writeHead(403).end("Forbidden");
-        return;
-    }
-    try {
-        const info = await stat(file);
-        if (info.isDirectory()) {
-            const index = join(file, "index.html");
-            const data = await readFile(index);
-            res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" }).end(data);
-            return;
+        const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+        const pathname = decodeURIComponent(url.pathname);
+
+        if (pathname === "/webTools" || pathname.startsWith("/webTools/")) {
+            res.writeHead(302, { Location: (pathname.slice("/webTools".length) || "/") + url.search });
+            return res.end();
+        }
+
+        if (pathname === "/api/dev" && req.method === "GET") return apiDev(res);
+        if (pathname === "/api/save-tool" && req.method === "POST") return apiSaveTool(req, res);
+        if (pathname === "/api/delete-tools" && req.method === "POST") return apiDeleteTools(req, res);
+        if (pathname.startsWith("/api/")) return sendJSON(res, 404, { ok: false, error: "Unknown API endpoint" });
+        if (req.method !== "GET" && req.method !== "HEAD") return sendJSON(res, 405, { ok: false, error: "Method not allowed" });
+
+        const rel = normalize(pathname).replace(/^[/\\]+/, "");
+        let file = join(ROOT, rel);
+        if (file !== ROOT && !file.startsWith(ROOT + sep)) return sendJSON(res, 403, { ok: false, error: "Forbidden" });
+        let info = await stat(file).catch(() => null);
+        if (info && info.isDirectory()) { file = join(file, "index.html"); info = await stat(file).catch(() => null); }
+        if (!info || !info.isFile()) {
+            res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+            return res.end(`Not found: ${pathname}`);
         }
         const data = await readFile(file);
         res.writeHead(200, {
-            "content-type": TYPES[extname(file).toLowerCase()] || "application/octet-stream",
+            "content-type": MIME[extname(file).toLowerCase()] || "application/octet-stream",
             "cache-control": "no-store",
-        }).end(data);
-    } catch {
-        res.writeHead(404, { "content-type": "text/html; charset=utf-8" }).end(
-            `<!doctype html><meta charset="utf-8"><title>Not found</title><p>Not found: ${pathname.replace(/[<>&]/g, "")}</p>`
-        );
+            "content-length": data.length,
+        });
+        res.end(req.method === "HEAD" ? undefined : data);
+    } catch (e) {
+        console.error(e);
+        if (!res.headersSent) sendJSON(res, 500, { ok: false, error: String((e && e.message) || e) });
+        else res.end();
     }
-});
-
-/** Listen on PORT, falling back to the next free port when it is already taken. */
-function listen(port, remaining = 12) {
-    return new Promise((resolveListen, rejectListen) => {
-        const onError = (error) => {
-            server.removeListener("listening", onListening);
-            if (error.code === "EADDRINUSE" && remaining > 0) {
-                console.log(`  port ${port} is in use, trying ${port + 1}…`);
-                resolveListen(listen(port + 1, remaining - 1));
-                return;
-            }
-            rejectListen(error);
-        };
-        const onListening = () => {
-            server.removeListener("error", onError);
-            resolveListen(port);
-        };
-        server.once("error", onError);
-        server.once("listening", onListening);
-        server.listen(port, HOST);
-    });
 }
 
-listen(PORT)
-    .then((actualPort) => {
-        console.log(`webTools dev server: http://${HOST}:${actualPort}/`);
-        console.log(`  write/commit/push enabled (repo: ${REPO})`);
-        console.log("  add.html shows “Save to the website” only when served by this server.");
-        console.log("  tip: /webTools/… URLs redirect to the matching page.");
-    })
-    .catch((error) => {
-        console.error(`webTools dev server could not start: ${error.message}`);
-        process.exit(1);
+function listen(port, attempt = 0) {
+    const server = createServer(handler);
+    server.on("error", (e) => {
+        if (e.code === "EADDRINUSE" && attempt < 12) {
+            console.warn(`port ${port} busy, trying ${port + 1}…`);
+            listen(port + 1, attempt + 1);
+        } else {
+            console.error(e);
+            process.exit(1);
+        }
     });
+    server.listen(port, HOST, () => {
+        console.log(`webTools dev server → http://${HOST}:${port}/`);
+        console.log("write API on: /api/dev · /api/save-tool · /api/delete-tools");
+    });
+}
+listen(START_PORT);
