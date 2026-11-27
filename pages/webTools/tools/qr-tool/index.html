@@ -14,16 +14,121 @@
 -->
     <link rel="stylesheet" href="../../css/styles.css" />
     <style>
-        .io {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 14px
+        /* ---------- chunk controls (Create tab) ---------- */
+        .chunk-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
         }
 
-        @media(max-width:820px) {
-            .io {
-                grid-template-columns: 1fr
-            }
+        .chunk-tools {
+            display: flex;
+            gap: 6px;
+        }
+
+        .chunk-tools button,
+        .chunk-reset {
+            padding: 4px 10px;
+            font-size: 12px;
+        }
+
+        .chunk-btns {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 8px;
+        }
+
+        .chunk-btn {
+            min-width: 40px;
+            padding: 7px 10px;
+            border-radius: 8px;
+            background: var(--accent);
+            color: #0b0d12;
+            border: 1px solid var(--accent);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* excluded from the loop */
+        .chunk-btn:not(.on) {
+            background: var(--bg2);
+            color: var(--muted);
+            border-color: var(--border);
+            text-decoration: line-through;
+            opacity: .75;
+        }
+
+        /* chunk whose frame is on screen right now */
+        .chunk-btn.playing {
+            outline: 2px solid var(--accent2);
+            outline-offset: 2px;
+        }
+
+        /* ---------- chunk cards (Read tab): green = complete, yellow = partial, gray = nothing yet ---------- */
+        .chunk-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .chunk-card {
+            background: var(--bg2);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 6px 8px 8px;
+            transition: background .15s, border-color .15s;
+        }
+
+        .chunk-card .num {
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        .chunk-card .cnt {
+            font-size: 11px;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .chunk-card .bar {
+            height: 6px;
+            margin-top: 6px;
+            border-radius: 999px;
+            background: #0a0c11;
+            overflow: hidden;
+        }
+
+        .chunk-card .bar i {
+            display: block;
+            height: 100%;
+            width: 0;
+            background: var(--muted);
+            transition: width .15s;
+        }
+
+        .chunk-card.none {
+            opacity: .65;
+        }
+
+        .chunk-card.part {
+            border-color: var(--warn);
+            background: rgba(251, 191, 36, .12);
+        }
+
+        .chunk-card.part .bar i {
+            background: var(--warn);
+        }
+
+        .chunk-card.done {
+            border-color: var(--ok);
+            background: rgba(52, 211, 153, .14);
+        }
+
+        .chunk-card.done .bar i {
+            background: var(--ok);
         }
 
         /* FIX: the drop zone is now a block-level <div> (it used to be an inline <label>,
@@ -372,26 +477,41 @@
 
             <div class="card alt">
                 <h3>Output</h3>
-                <div class="io">
-                    <div class="seg">
-                        <div class="qr-stage" id="qrContainer"></div>
-                        <div class="row" style="margin-top:8px">
-                            <button class="secondary" id="savePng">Save PNG</button>
-                            <span id="qrInfo" class="status"></span>
-                        </div>
-                        <div id="dynControls" style="display:none;margin-top:8px" class="row">
+                <div class="seg">
+                    <div class="qr-stage" id="qrContainer"></div>
+                    <div class="row" style="margin-top:8px">
+                        <button class="secondary" id="savePng">Save PNG</button>
+                        <span id="qrInfo" class="status"></span>
+                    </div>
+                    <div id="dynControls" style="display:none;margin-top:8px">
+                        <div class="row">
                             <label class="small muted" style="flex:2">Frame interval (ms)
                                 <input id="interval" type="number" value="350" min="120" max="2000" />
                             </label>
+                            <label class="small muted" style="flex:1">Chunks (split the loop)
+                                <input id="chunkCount" type="number" value="1" min="1" max="200" />
+                            </label>
                             <button class="secondary" id="pauseBtn">Pause</button>
                         </div>
-                    </div>
-                    <div class="seg">
-                        <div class="small muted">Payload preview</div>
-                        <pre id="preview">—</pre>
-                        <div class="small muted" id="sizeLbl">Size: 0 B · Frames: 0</div>
+                        <div style="margin-top:10px">
+                            <div class="chunk-head">
+                                <span class="small muted" id="chunkSummary">Generate a dynamic QR to split it into
+                                    chunks.</span>
+                                <span class="chunk-tools">
+                                    <button type="button" class="secondary" id="chunksAll">All</button>
+                                    <button type="button" class="secondary" id="chunksNone">None</button>
+                                </span>
+                            </div>
+                            <div class="chunk-btns" id="chunkBtns"></div>
+                        </div>
                     </div>
                 </div>
+            </div>
+
+            <div class="card alt">
+                <h3>Payload preview</h3>
+                <pre id="preview">—</pre>
+                <div class="small muted" id="sizeLbl">Size: 0 B · Frames: 0</div>
             </div>
         </section>
 
@@ -399,6 +519,20 @@
         <section id="tab-read" style="display:none">
             <div class="card">
                 <h3>Camera scanner</h3>
+
+                <div class="row" style="margin-bottom:10px">
+                    <div>
+                        <label class="small muted">Scan mode</label>
+                        <select id="rMode">
+                            <option value="single">Single QR</option>
+                            <option value="dynamic">Dynamic (looping chunks)</option>
+                        </select>
+                    </div>
+                    <div id="rChunkField" style="display:none">
+                        <label class="small muted">Chunks (use the same number as the Create tab)</label>
+                        <input id="rChunks" type="number" value="1" min="1" max="200" />
+                    </div>
+                </div>
 
                 <!-- Container: full frame, no crop/squish -->
                 <div style="position:relative; width:100%; background:#000; border-radius:10px; overflow:hidden;">
@@ -419,6 +553,15 @@
                     <input id="scanFile" type="file" accept="image/*" style="display:none" />
                 </div>
                 <div class="status" id="scanStat" style="margin-top:8px">Idle.</div>
+
+                <!-- Dynamic mode: one card per chunk (gray = nothing yet, yellow = partial, green = complete) -->
+                <div id="rChunkPanel" style="display:none;margin-top:12px">
+                    <div class="chunk-head">
+                        <span class="small muted" id="rChunkSummary"></span>
+                        <button type="button" class="secondary chunk-reset" id="rChunkReset">Reset progress</button>
+                    </div>
+                    <div class="chunk-grid" id="rChunkGrid"></div>
+                </div>
             </div>
             <div class="card alt">
                 <h3>Decoded output</h3>
@@ -570,6 +713,21 @@
             return (n / 1048576).toFixed(2) + " MB";
         }
 
+        /* ---------- chunking (used by BOTH the Create loop and the Read progress cards) ----------
+           Frames are split into `want` contiguous chunks whose sizes differ by at most 1
+           (80 frames / 8 chunks = 8 x 10). Both tabs call these with the same numbers, so
+           "chunk 5" always means the same frames on the sender and the reader. */
+        const MAX_CHUNKS = 200;
+        function chunkBounds(total, want) {
+            const k = Math.max(1, Math.min(total || 1, MAX_CHUNKS, Math.floor(Number(want)) || 1));
+            const out = [];
+            for (let j = 0; j < k; j++) out.push([Math.floor(j * total / k), Math.floor((j + 1) * total / k)]);   // [start, end)
+            return out;
+        }
+        // which chunk (0-based) frame i belongs to, for the split above
+        function chunkOf(i, total, k) { return Math.floor(((i + 1) * k - 1) / total); }
+        const chunksWord = k => k === 1 ? "chunk" : "chunks";
+
         function showFrozen(on) {
             vid.style.display = on ? "none" : "block";
             freezeCanvas.style.display = on ? "block" : "none";
@@ -596,6 +754,7 @@
                 document.getElementById("tab-create").style.display = t === "create" ? "" : "none";
                 document.getElementById("tab-read").style.display = t === "read" ? "" : "none";
                 if (t !== "create") stopLoop();
+                else if (frames.length) loopFrames();     // coming back: carry on looping (unless paused)
             });
         });
         // (was declared inside a forEach callback, so showDecoded() couldn't see it and threw a ReferenceError)
@@ -614,6 +773,9 @@
         const qrPxEl = document.getElementById("qrPx");
         const intervalEl = document.getElementById("interval");
         const vSecEl = document.getElementById("vSec");
+        const chunkCountEl = document.getElementById("chunkCount");   // Create: how many chunks to split the loop into
+        const rModeEl = document.getElementById("rMode");             // Read: single | dynamic
+        const rChunksEl = document.getElementById("rChunks");         // Read: chunk count for the progress cards
 
         function syncMode() {
             document.getElementById("textInput").style.display = mode.value === "text" ? "" : "none";
@@ -629,7 +791,8 @@
             try {
                 localStorage.setItem(PREF_KEY, JSON.stringify({
                     mode: mode.value, enc: enc.value,
-                    qrPx: qrPxEl.value, interval: intervalEl.value, vSec: vSecEl.value
+                    qrPx: qrPxEl.value, interval: intervalEl.value, vSec: vSecEl.value,
+                    chunks: chunkCountEl.value, rMode: rModeEl.value, rChunks: rChunksEl.value
                 }));
             } catch { }
         }
@@ -642,9 +805,12 @@
             if (p.qrPx) qrPxEl.value = p.qrPx;
             if (p.interval) intervalEl.value = p.interval;
             if (p.vSec) vSecEl.value = p.vSec;
+            if (p.chunks) chunkCountEl.value = p.chunks;
+            if (p.rMode && hasOpt(rModeEl, p.rMode)) rModeEl.value = p.rMode;
+            if (p.rChunks) rChunksEl.value = p.rChunks;
             // Always sync the visible panels to whatever the controls now say
             // (covers saved prefs AND the browser restoring form values on reload).
-            syncMode(); syncEnc();
+            syncMode(); syncEnc(); syncReadMode();
         }
 
         mode.addEventListener("change", () => { syncMode(); savePrefs(); });
@@ -670,8 +836,14 @@
         }
 
         /* ---------- generate QR ---------- */
-        let loopTimer = null, frames = [], frameIdx = 0, currentB64 = "", qrInstance = null;
+        let loopTimer = null, frames = [], currentB64 = "", qrInstance = null;
         let currentPx = 256, currentVersion = 0;
+
+        // Chunked looping. chunkOn[j] says whether chunk j takes part in the loop; activeIdx is the
+        // ordered list of frame numbers that are looping right now (activeChunk[k] = chunk of activeIdx[k]).
+        let paused = false;
+        let chunkRanges = [], chunkOn = [], chunkBtnEls = [];
+        let activeIdx = [], activeChunk = [], cursor = 0, lastShown = -1;
 
         const QUIET = 2;            // quiet-zone width in modules
         const MIN_MODULE_PX = 4;    // smallest module size (screen px) we allow when sizing dynamic frames
@@ -781,7 +953,8 @@
         // Renders (or re-renders) the QR(s) for an already-built base64 payload at a given width.
         function renderFromB64(b64, px) {
             stopLoop();
-            frames = []; frameIdx = 0; currentPx = px; currentVersion = 0;
+            frames = []; lastShown = -1; currentPx = px; currentVersion = 0;
+            paused = false;
             document.getElementById("pauseBtn").textContent = "Pause";
             const info = document.getElementById("qrInfo");
             const sizeLbl = document.getElementById("sizeLbl");
@@ -795,6 +968,7 @@
                     return false;
                 }
                 drawQR(b64, px); qrInstance = true;
+                setupChunks();                                   // no frames -> clears the chunk buttons
                 info.textContent = `Single frame · ${fmtBytes(b64.length)}`;
                 sizeLbl.textContent = `${sizeText} · Frames: 1`;
                 return true;
@@ -817,7 +991,7 @@
             sizeLbl.textContent = `${sizeText} · Frames: ${frames.length}`;
 
             qrInstance = true;
-            loopFrames();
+            setupChunks();                                       // builds the chunk buttons (all on) and starts the loop
             return true;
         }
 
@@ -835,24 +1009,95 @@
             }
         };
 
+        // (Re)starts the loop. Only frames from chunks that are switched on are shown, and nothing runs while paused.
         function loopFrames() {
-            if (!frames.length || !qrInstance) return;
+            stopLoop();
+            if (paused || !frames.length || !qrInstance || !activeIdx.length) return;
             const draw = () => {
-                drawQR(frames[frameIdx], currentPx, currentVersion);
-                frameIdx = (frameIdx + 1) % frames.length;
+                if (!activeIdx.length) { loopTimer = null; return; }    // every chunk switched off meanwhile
+                cursor %= activeIdx.length;
+                const i = activeIdx[cursor];
+                drawQR(frames[i], currentPx, currentVersion);
+                lastShown = i;
+                markPlaying(activeChunk[cursor]);
+                cursor = (cursor + 1) % activeIdx.length;
                 loopTimer = setTimeout(draw, parseInt(intervalEl.value) || 350);
             };
             draw();
         }
         function stopLoop() { if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; } }
 
+        /* ---------- chunk buttons (Create) ---------- */
+        // Rebuilds the chunk split from the current frames + chunk count; every chunk starts switched on.
+        function setupChunks() {
+            chunkRanges = frames.length ? chunkBounds(frames.length, clampChunks()) : [];
+            chunkOn = chunkRanges.map(() => true);
+            const wrap = document.getElementById("chunkBtns");
+            wrap.innerHTML = "";
+            chunkBtnEls = chunkRanges.map(([a, b], j) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "chunk-btn on";
+                btn.textContent = j + 1;
+                btn.title = `Chunk ${j + 1}: frames ${a + 1}–${b} (${b - a})`;
+                btn.setAttribute("aria-pressed", "true");
+                btn.onclick = () => { chunkOn[j] = !chunkOn[j]; refreshActive(); };
+                wrap.appendChild(btn);
+                return btn;
+            });
+            refreshActive();
+        }
+        // Recomputes which frames loop, keeps the buttons/summary in step, and starts the loop if it isn't running.
+        function refreshActive() {
+            activeIdx = []; activeChunk = [];
+            chunkRanges.forEach(([a, b], j) => {
+                if (!chunkOn[j]) return;
+                for (let i = a; i < b; i++) { activeIdx.push(i); activeChunk.push(j); }
+            });
+            // carry on from where the loop was: the first looping frame after the last one shown (or wrap to the start)
+            const p = activeIdx.findIndex(i => i > lastShown);
+            cursor = p < 0 ? 0 : p;
+            syncChunkButtons();
+            if (!activeIdx.length) markPlaying(-1);
+            if (!loopTimer && enc.value === "dynamic") loopFrames();    // a running loop just picks up the new selection on its next tick
+        }
+        function syncChunkButtons() {
+            chunkBtnEls.forEach((b, j) => {
+                b.classList.toggle("on", !!chunkOn[j]);
+                b.setAttribute("aria-pressed", chunkOn[j] ? "true" : "false");
+            });
+            const sum = document.getElementById("chunkSummary");
+            if (!chunkRanges.length) { sum.textContent = "Generate a dynamic QR to split it into chunks."; return; }
+            const sizes = chunkRanges.map(([a, b]) => b - a), lo = Math.min(...sizes), hi = Math.max(...sizes);
+            const on = chunkOn.filter(Boolean).length;
+            const w = chunksWord(chunkRanges.length);
+            sum.textContent = `${chunkRanges.length} ${w} × ${lo === hi ? lo : lo + "–" + hi} frames · looping ${on}/${chunkRanges.length} ${w} (${activeIdx.length} frames)`
+                + (on === 0 ? " · switch at least one chunk on" : "");
+        }
+        function markPlaying(j) { chunkBtnEls.forEach((b, k) => b.classList.toggle("playing", k === j)); }
+        function clampChunks() {
+            const v = Math.max(1, Math.min(MAX_CHUNKS, parseInt(chunkCountEl.value) || 1));
+            chunkCountEl.value = v;
+            return v;
+        }
+
+        chunkCountEl.addEventListener("change", () => {
+            const v = clampChunks(); savePrefs();
+            // Re-split only when the number of chunks really changes (all chunks go back on). The frames and the
+            // stream id stay the same, and a repeated 'change' (e.g. on blur) won't wipe the on/off choices.
+            if (frames.length && chunkBounds(frames.length, v).length !== chunkRanges.length) setupChunks();
+        });
+        document.getElementById("chunksAll").onclick = () => { chunkOn = chunkOn.map(() => true); refreshActive(); };
+        document.getElementById("chunksNone").onclick = () => { chunkOn = chunkOn.map(() => false); refreshActive(); };
+
         intervalEl.addEventListener("change", () => {
             savePrefs();
-            stopLoop(); if (enc.value === "dynamic" && frames.length) loopFrames();
+            if (enc.value === "dynamic" && frames.length) loopFrames();
         });
         document.getElementById("pauseBtn").onclick = () => {
-            if (loopTimer) { stopLoop(); document.getElementById("pauseBtn").textContent = "Resume"; }
-            else { loopFrames(); document.getElementById("pauseBtn").textContent = "Pause"; }
+            paused = !paused;
+            document.getElementById("pauseBtn").textContent = paused ? "Resume" : "Pause";
+            if (paused) stopLoop(); else loopFrames();
         };
         document.getElementById("savePng").onclick = () => {
             const generatedCanvas = document.querySelector("#qrContainer canvas");
@@ -888,15 +1133,19 @@
 
         const recv = {
             frames: new Map(), id: null, total: 0,
+            rev: 0,          // bumped whenever the stored frames change, so the chunk cards only redraw when needed
+            done: false,     // a transfer finished: its frames are kept (the cards stay green) until a new frame arrives or Clear / Reset
             add(str) {
                 let o; try { o = JSON.parse(str); } catch { return { kind: "raw", data: str }; }
                 if (!(typeof o.i === "number" && typeof o.n === "number" && o.id && typeof o.d === "string")) {
                     return { kind: "raw", data: str };
                 }
-                if (!this.id) { this.id = o.id; this.total = o.n; }
+                if (this.done) this.reset();                 // the previous transfer is finished, so this frame starts a new one
+                if (!this.id) { this.id = o.id; this.total = o.n; this.rev++; }
                 if (o.id !== this.id) return null;
-                this.frames.set(o.i, o.d);
+                if (!this.frames.has(o.i)) { this.frames.set(o.i, o.d); this.rev++; }
                 if (this.frames.size === this.total) {
+                    this.done = true;
                     const ordered = [...Array(this.total)].map((_, i) => this.frames.get(i)).join("");
                     // Hand back the base64 payload itself: showDecoded() does the (single) base64 decode.
                     // This used to decode here too, so showDecoded() decoded twice and failed.
@@ -904,7 +1153,88 @@
                 }
                 return { kind: "pending", left: this.total - this.frames.size, total: this.total };
             },
-            reset() { this.frames = new Map(); this.id = null; this.total = 0; }
+            reset() { this.frames = new Map(); this.id = null; this.total = 0; this.done = false; this.rev++; }
+        };
+
+        /* ---------- READ: single / dynamic mode + one progress card per chunk ---------- */
+        const rGridEl = document.getElementById("rChunkGrid"), rSummaryEl = document.getElementById("rChunkSummary");
+        let rCards = [], rGridKey = "", rGridRev = -1;
+
+        function syncReadMode() {
+            const dyn = rModeEl.value === "dynamic";
+            document.getElementById("rChunkField").style.display = dyn ? "" : "none";
+            document.getElementById("rChunkPanel").style.display = dyn ? "" : "none";
+            rGridKey = "";                                   // force a redraw
+            renderChunkGrid();
+        }
+        // Reads the field without rewriting it (so typing "12" isn't clobbered halfway); 'change' does the tidy-up.
+        const readChunkWant = () => Math.max(1, Math.min(MAX_CHUNKS, parseInt(rChunksEl.value) || 1));
+
+        function renderChunkGrid() {
+            if (rModeEl.value !== "dynamic") return;
+            if (!recv.id || !recv.total) {                   // nothing received yet
+                if (rGridKey !== "empty") {
+                    rGridEl.innerHTML = ""; rCards = []; rGridKey = "empty"; rGridRev = -1;
+                    rSummaryEl.textContent = "Waiting for the first dynamic frame…";
+                }
+                return;
+            }
+            const total = recv.total, bounds = chunkBounds(total, readChunkWant()), K = bounds.length;
+            const key = `${recv.id}:${total}:${K}`;
+            const rebuild = key !== rGridKey;
+            if (!rebuild && recv.rev === rGridRev) return;   // nothing changed since the last draw
+            if (rebuild) {
+                rGridEl.innerHTML = "";
+                rCards = bounds.map((_, j) => {
+                    const root = document.createElement("div");
+                    root.innerHTML = `<div class="num">${j + 1}</div><div class="cnt"></div><div class="bar"><i></i></div>`;
+                    rGridEl.appendChild(root);
+                    return { root, cnt: root.querySelector(".cnt"), bar: root.querySelector(".bar i") };
+                });
+                rGridKey = key;
+            }
+            rGridRev = recv.rev;
+
+            const got = new Array(K).fill(0);
+            for (const i of recv.frames.keys()) {
+                const c = chunkOf(i, total, K);
+                if (c >= 0 && c < K) got[c]++;               // ignores any out-of-range frame number
+            }
+            const incomplete = [];
+            bounds.forEach(([a, b], j) => {
+                const size = b - a, g = Math.min(got[j], size), pct = Math.round(100 * g / size);
+                const c = rCards[j];
+                c.root.className = "chunk-card " + (g >= size ? "done" : g > 0 ? "part" : "none");
+                c.root.title = `Chunk ${j + 1} · frames ${a + 1}–${b} · ${g}/${size} (${pct}%)`;
+                c.cnt.textContent = `${g}/${size}`;
+                c.bar.style.width = pct + "%";
+                if (g < size) incomplete.push(j + 1);
+            });
+            const wantMore = readChunkWant() > K ? ` (only ${total} frames, so ${K} chunks)` : "";
+            rSummaryEl.textContent = incomplete.length
+                ? `${K - incomplete.length}/${K} ${chunksWord(K)} complete · ${recv.frames.size}/${total} frames · still missing data: ${chunksWord(incomplete.length)} ${incomplete.length > 40 ? incomplete.slice(0, 40).join(", ") + "…" : incomplete.join(", ")}${wantMore}`
+                : `All ${K} ${chunksWord(K)} complete · ${total}/${total} frames ✓${wantMore}`;
+        }
+
+        // One place for every scan source (camera, paused frame, image upload): feed recv, redraw the cards, show the result when done.
+        function consumeScan(data) {
+            const r = recv.add(data);
+            if (r && r.kind === "dynamic") { renderChunkGrid(); showDecoded(r.data); }          // recv is kept, so the cards stay green
+            else if (r && r.kind === "raw") { recv.reset(); renderChunkGrid(); showDecoded(r.data); }
+            else if (r && r.kind === "pending") renderChunkGrid();
+            else if (r === null) {
+                document.getElementById("scanStat").innerHTML =
+                    `<span class="warn">This frame belongs to a different QR stream. Press "Reset progress" (or Clear) to start over with it.</span>`;
+            }
+            return r;
+        }
+
+        rModeEl.addEventListener("change", () => { savePrefs(); syncReadMode(); });
+        rChunksEl.addEventListener("input", renderChunkGrid);
+        rChunksEl.addEventListener("change", () => { rChunksEl.value = readChunkWant(); savePrefs(); renderChunkGrid(); });
+        document.getElementById("rChunkReset").onclick = () => {
+            recv.reset(); renderChunkGrid();
+            document.getElementById("scanStat").textContent = isScanning ? "Scanning…" : "Progress reset.";
         };
 
         function decodeImageData(imgData) {
@@ -1092,9 +1422,8 @@
                 const data = decodeFrame(img);
 
                 if (data) {
-                    const r = recv.add(data);
-                    if (r && r.kind === "dynamic") { recv.reset(); showDecoded(r.data); stopScanning(); return; }
-                    else if (r && r.kind === "raw") { recv.reset(); showDecoded(r.data); stopScanning(); return; }
+                    const r = consumeScan(data);
+                    if (r && (r.kind === "dynamic" || r.kind === "raw")) { stopScanning(); return; }
                     else if (r && r.kind === "pending") {
                         document.getElementById("scanStat").textContent = `Receiving… ${r.total - r.left}/${r.total}`;
                     }
@@ -1168,9 +1497,10 @@
             const img = freezeCtx.getImageData(0, 0, freezeCanvas.width, freezeCanvas.height);
             const data = decodeFrame(img);
             if (data) {
-                const r = recv.add(data);
-                if (r && (r.kind === "dynamic" || r.kind === "raw")) { recv.reset(); showDecoded(r.data); stopScanning(); }
+                const r = consumeScan(data);
+                if (r && (r.kind === "dynamic" || r.kind === "raw")) stopScanning();
                 else if (r && r.kind === "pending") document.getElementById("scanStat").textContent = `Receiving… ${r.total - r.left}/${r.total}`;
+                else if (!r) { /* different stream: consumeScan already said so */ }
                 else document.getElementById("scanStat").textContent = "QR found, but incomplete or unrecognized format.";
             } else {
                 document.getElementById("scanStat").innerHTML = `<span class="warn">No QR code found in this frame.</span>`;
@@ -1202,11 +1532,10 @@
                     document.getElementById("scanStat").innerHTML = `<span class="warn">No QR found in image.</span>`;
                     return;
                 }
-                const r = recv.add(data);
-                if (r && r.kind === "dynamic") { recv.reset(); showDecoded(r.data); }
-                else if (r && r.kind === "raw") { recv.reset(); showDecoded(r.data); }
-                else if (r && r.kind === "pending") {
-                    document.getElementById("scanStat").textContent = `Partial dynamic QR — need all frames in one image.`;
+                const r = consumeScan(data);
+                if (r && r.kind === "pending") {
+                    document.getElementById("scanStat").textContent =
+                        `Partial dynamic QR: ${r.total - r.left}/${r.total} frames so far. Scan more images, or use the camera to collect the rest.`;
                 }
                 URL.revokeObjectURL(url);
             };
@@ -1228,7 +1557,7 @@
             document.getElementById("outText").value = "";
             document.getElementById("outMedia").innerHTML = "";
             lastDecoded = null;
-            recv.reset();
+            recv.reset(); renderChunkGrid();
         };
 
         /* ---------- QR CORNER CALIBRATION OVERLAY ---------- */
