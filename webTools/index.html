@@ -89,8 +89,17 @@
             color: var(--muted);
         }
 
-        .qr-status .ok { color: var(--ok, #34d399); }
-        .qr-status .err { color: var(--err, #f87171); }
+        .qr-status .ok {
+            color: var(--ok, #34d399);
+        }
+
+        .qr-status .err {
+            color: var(--err, #f87171);
+        }
+
+        .qr-status .warn {
+            color: var(--warn, #fbbf24);
+        }
 
         .qr-bar {
             height: 6px;
@@ -105,6 +114,16 @@
             width: 0;
             background: var(--accent);
             transition: width .2s;
+        }
+
+        /* Dev-only "Publish all" button: the nav's display rule would otherwise beat [hidden]. */
+        #publishBtn[hidden] {
+            display: none;
+        }
+
+        #publishLog {
+            white-space: pre-wrap;
+            max-height: 40vh;
         }
     </style>
 </head>
@@ -131,9 +150,10 @@
                     <button role="menuitem" data-import="qr">📷 Upload by QR code</button>
                 </div>
             </div>
+            <!-- Only revealed when /api/dev answers (i.e. the page is served by `npm run dev`). -->
+            <button class="nav" id="publishBtn" hidden><span class="nav-icon">🚀</span>Publish all</button>
         </nav>
     </header>
-
     <main class="container">
         <section class="card">
             <h2>Find a tool</h2>
@@ -144,9 +164,7 @@
             <div id="results" class="grid" style="margin-top:12px"></div>
         </section>
     </main>
-
     <footer>Built as a static site · Data stored locally in your browser</footer>
-
     <!-- Import by QR: the camera reads the looping chunks the QR Studio tool sends. -->
     <div class="modal-backdrop" id="qrModal" hidden>
         <div class="modal-card">
@@ -163,15 +181,28 @@
             </div>
         </div>
     </div>
-
+    <!-- Dev-only: publish every locally saved tool to the site (files + manifest + git). -->
+    <div class="modal-backdrop" id="publishModal" hidden>
+        <div class="modal-card">
+            <h2 style="margin-top:0">Publish local tools to the site</h2>
+            <p class="muted small" style="margin-top:0">
+                Each locally saved tool is written to <code>tools/&lt;id&gt;/index.html</code>, the build rebuilds
+                <code>tools-manifest.json</code> (source + built site), and the dev server runs
+                <code>git add</code>, <code>commit</code> and <code>push</code> automatically.
+            </p>
+            <pre id="publishLog"></pre>
+            <div class="qr-status" id="publishStatus">Idle.</div>
+            <div class="row" style="margin-top:12px;justify-content:flex-end">
+                <button class="secondary" id="publishClose">Close</button>
+            </div>
+        </div>
+    </div>
     <script src="./js/lib/jsQR.js"></script>
     <script type="module">
         import { Tools, searchTools, toolHref, localOnlyTools } from "./js/app.js";
         import { ReceiverCore } from "./js/qr-comm.js";
-
         // Where the QR Studio tool lives (same URL scheme the tool cards already use for site tools).
         const QR_TOOL_URL = "./tools/qr-tool/index.html";
-
         /* ---------- Seed manifest if present ---------- */
         (async () => {
             try {
@@ -191,7 +222,6 @@
                 }
             } catch { }
         })();
-
         /* ---------- Search ---------- */
         function render(list) {
             const el = document.getElementById("results");
@@ -200,14 +230,13 @@
                 return;
             }
             el.innerHTML = list.map(({ doc }) => `
-    <a class="card" href="${escape(toolHref(doc))}" style="text-decoration:none;color:inherit">
-      <h3 style="margin:0 0 6px">${escape(doc.name)}</h3>
-      <div class="muted small">${escape(doc.description || "")}</div>
-      <div style="margin-top:8px">${(doc.tags || []).map(t => `<span class="tag">${escape(t)}</span>`).join("")}</div>
-    </a>`).join("");
+<a class="card" href="${escape(toolHref(doc))}" style="text-decoration:none;color:inherit">
+<h3 style="margin:0 0 6px">${escape(doc.name)}</h3>
+<div class="muted small">${escape(doc.description || "")}</div>
+<div style="margin-top:8px">${(doc.tags || []).map(t => `<span class="tag">${escape(t)}</span>`).join("")}</div>
+</a>`).join("");
         }
         function escape(s) { return (s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])) }
-
         let debounce;
         document.getElementById("q").addEventListener("input", e => {
             clearTimeout(debounce);
@@ -216,7 +245,6 @@
             }, 150);
         });
         render(await searchTools(""));
-
         /* ---------- Export / Import / Send ---------- */
         const exportBtn = document.getElementById("exportBtn");
         const exportList = document.getElementById("exportList");
@@ -227,7 +255,6 @@
         exportBtn.onclick = (e) => { e.stopPropagation(); setMenu(exportList.hidden); };
         document.addEventListener("click", (e) => { if (!e.target.closest("#exportMenu")) setMenu(false); });
         document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
-
         exportList.addEventListener("click", async (e) => {
             const item = e.target.closest("[data-export]");
             if (!item) return;
@@ -236,7 +263,6 @@
             const local = await localOnlyTools();
             if (!local.length) { alert("No local tools to export yet."); return; }
             const json = JSON.stringify(local, null, 2);
-
             if (item.dataset.export === "download") {
                 const blob = new Blob([json], { type: "application/json" });
                 const a = document.createElement("a");
@@ -262,7 +288,6 @@
         }
         importBtn.onclick = (e) => { e.stopPropagation(); setImportMenu(importMenuEl.hidden); };
         document.addEventListener("click", (e) => { if (!e.target.closest("#importMenu")) setImportMenu(false); });
-
         function importJsonFile() {
             const inp = document.createElement("input");
             inp.type = "file"; inp.accept = "application/json,.json";
@@ -277,7 +302,6 @@
             };
             inp.click();
         }
-
         importMenuEl.addEventListener("click", (e) => {
             const item = e.target.closest("[data-import]");
             if (!item) return;
@@ -285,7 +309,6 @@
             if (item.dataset.import === "file") importJsonFile();
             else startQrImport();
         });
-
         /* ---------- QR receiver (same protocol the QR Studio tool sends) ---------- */
         const qrModal = document.getElementById("qrModal");
         const qrVideo = document.getElementById("qrVideo");
@@ -294,14 +317,11 @@
         const decoderCanvas = document.createElement("canvas");
         const recv = new ReceiverCore();
         let qrStream = null, qrRaf = 0, qrRunning = false, qrLastError = 0;
-
         function decodeBase64(text) {
             const bytes = Uint8Array.from(atob(String(text)), (c) => c.charCodeAt(0));
             return new TextDecoder().decode(bytes);
         }
-
         function qrSay(html) { qrStatus.innerHTML = html; }
-
         function importTools(list) {
             const clean = (Array.isArray(list) ? list : []).filter((t) => t && typeof t.id === "string" && typeof t.name === "string")
                 .map(({ _manifest, ...rest }) => rest);
@@ -311,7 +331,6 @@
             stopQrImport();
             setTimeout(() => location.reload(), 700);
         }
-
         // A finished transfer is base64 of JSON: either a tool array or a file/text envelope.
         function acceptTransfer(b64) {
             let obj = null;
@@ -326,7 +345,6 @@
             }
             qrSay(`<span class="err">The transfer arrived but it is not a tool list (${obj && obj.kind ? obj.kind : "unknown"}).</span>`);
         }
-
         function handleQrText(text) {
             // A single static QR may simply carry the JSON (or its base64).
             const trimmed = String(text || "").trim();
@@ -353,7 +371,6 @@
             qrBar.style.width = `${Math.min(100, Math.round((got / total) * 100))}%`;
             qrSay(`Receiving… ${got}/${total} chunks`);
         }
-
         async function startQrImport() {
             qrModal.hidden = false;
             recv.reset();
@@ -371,7 +388,6 @@
             qrSay('Scanning… hold the QR code in view.');
             qrTick();
         }
-
         function qrTick() {
             if (!qrRunning) return;
             if (qrVideo.readyState >= 2 && qrVideo.videoWidth) {
@@ -389,7 +405,6 @@
             }
             qrRaf = requestAnimationFrame(qrTick);
         }
-
         function stopQrImport() {
             qrRunning = false;
             cancelAnimationFrame(qrRaf);
@@ -398,7 +413,6 @@
             qrVideo.srcObject = null;
             qrModal.hidden = true;
         }
-
         document.getElementById("qrClose").onclick = stopQrImport;
         qrModal.addEventListener("click", (e) => { if (e.target === qrModal) stopQrImport(); });
         document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !qrModal.hidden) stopQrImport(); });
@@ -421,9 +435,7 @@
                 return added;
             } catch { return 0; }
         }
-
         await seedFromManifest();
-
         document.getElementById("rescanBtn").onclick = async () => {
             const btn = document.getElementById("rescanBtn");
             btn.textContent = "Scanning…";
@@ -431,6 +443,108 @@
             render(await searchTools(document.getElementById("q").value));
             btn.textContent = n ? `Added ${n}` : "Up to date";
             setTimeout(() => { btn.textContent = "Rescan"; }, 1500);
+        };
+        /* ---------- Dev-only: Publish ALL local tools (write files + manifest + add/commit/push) ----------
+        Reuses the dev server's existing POST /api/save-tool endpoint once per tool. Each call writes
+        tools/<id>/index.html (adding TOOL_META when missing), runs the build — which regenerates
+        tools-manifest.json in both the source tree and pages/webTools — then git add / commit / push. */
+        const publishBtn = document.getElementById("publishBtn");
+        const publishModal = document.getElementById("publishModal");
+        const publishLog = document.getElementById("publishLog");
+        const publishStatus = document.getElementById("publishStatus");
+        const publishClose = document.getElementById("publishClose");
+        let publishing = false;
+        // The button only appears when the page is served by `npm run dev` (dev-server.mjs).
+        // On GitHub Pages, `npm run dev:static` or Live Server the fetch fails and it stays hidden.
+        (async () => {
+            try {
+                const res = await fetch("./api/dev", { cache: "no-store" });
+                if (res.ok) publishBtn.hidden = false;
+            } catch { /* static hosting: writer unavailable */ }
+        })();
+        const slugify = (s) => String(s || "").toLowerCase().trim()
+            .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+        const publishSay = (html) => { publishStatus.innerHTML = html; };
+        const publishWrite = (line) => {
+            publishLog.textContent += (publishLog.textContent ? "\n" : "") + line;
+            publishLog.scrollTop = publishLog.scrollHeight;
+        };
+        publishClose.onclick = () => { if (!publishing) publishModal.hidden = true; };
+        publishModal.addEventListener("click", (e) => { if (e.target === publishModal && !publishing) publishModal.hidden = true; });
+        document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !publishModal.hidden && !publishing) publishModal.hidden = true; });
+        publishBtn.onclick = async () => {
+            if (publishing) return;
+            // Every locally saved tool that actually has code (manifest-seeded site tools have none).
+            const locals = Tools.list().filter(t => !t._manifest && t.code && t.code.trim());
+            if (!locals.length) { alert("No locally saved tools to publish."); return; }
+            if (!confirm(`Publish ${locals.length} local tool${locals.length === 1 ? "" : "s"} to the website?\n\nEach tool is written to tools/<id>/index.html, tools-manifest.json is rebuilt, and every tool is committed and pushed to GitHub automatically.`)) return;
+            publishing = true;
+            publishBtn.disabled = true;
+            publishModal.hidden = false;
+            publishLog.textContent = "";
+            publishSay("Publishing…");
+            // Folder ids come from the tool names (local ids like "t_ab12cd" are not folder-friendly);
+            // keep them unique within this batch.
+            const used = new Set();
+            const jobs = locals.map(t => {
+                const base = slugify(t.name) || (/^[a-z0-9][a-z0-9-]*$/.test(t.id) ? t.id : "tool");
+                let id = base, n = 2;
+                while (used.has(id)) id = `${base}-${n++}`;
+                used.add(id);
+                return { tool: t, id };
+            });
+            const saved = [];
+            let failed = 0, gitIssues = 0;
+            for (const { tool, id } of jobs) {
+                publishWrite(`→ ${tool.name}  (tools/${id}/index.html)`);
+                try {
+                    const res = await fetch("./api/save-tool", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({
+                            id,
+                            name: tool.name,
+                            description: tool.description || "",
+                            tags: tool.tags || [],
+                            code: tool.code,
+                            commitMessage: `Add ${tool.name} (publish all)`,
+                            push: true,   // write → build (manifest) → git add → commit → push, per tool
+                        }),
+                    });
+                    const result = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(result.error || `HTTP ${res.status}`);
+                    for (const step of result.steps || []) {
+                        publishWrite(`   ${step.ok ? "✓" : "✗"} ${step.label}${step.detail ? " — " + step.detail : ""}`);
+                    }
+                    if (result.pushed) publishWrite("   ✓ pushed to GitHub");
+                    else if (result.committed) publishWrite("   • committed locally (not pushed)");
+                    if (result.ok === false) { gitIssues++; publishWrite("   ⚠ a git step failed — see above"); }
+                    saved.push({ tool, id });
+                } catch (e) {
+                    failed++;
+                    publishWrite(`   ✗ ${e.message || e}`);
+                }
+            }
+            // Point published tools at their new site pages: re-id them to the folder id and flag them
+            // as site tools so Home shows no duplicates and Export stops treating them as local-only.
+            // The code is kept in localStorage as a backup; toolHref prefers the real page anyway.
+            if (saved.length) {
+                let list = Tools.list();
+                for (const { tool, id } of saved) {
+                    list = list.filter(t => t.id !== id || t.id === tool.id);   // drop a stale manifest entry with the same id
+                    const cur = list.find(t => t.id === tool.id);
+                    if (cur) { cur.id = id; cur._manifest = true; }
+                }
+                Tools.save(list);
+                render(await searchTools(document.getElementById("q").value));
+            }
+            publishSay(
+                failed === 0 && gitIssues === 0
+                    ? `<span class="ok">✅ Published ${saved.length} tool${saved.length === 1 ? "" : "s"} — files written, manifest rebuilt, committed and pushed.</span>`
+                    : `<span class="warn">⚠ Published ${saved.length} tool${saved.length === 1 ? "" : "s"}; ${failed} failed and ${gitIssues} had git problems — see the log.</span>`
+            );
+            publishing = false;
+            publishBtn.disabled = false;
         };
     </script>
 </body>
