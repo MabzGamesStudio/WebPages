@@ -202,7 +202,8 @@
                 <div class="muted small" style="margin-bottom:10px">This will inject your description into the AI prompt
                     and copy it to your clipboard.</div>
                 <div class="row" style="align-items:center;gap:10px">
-                    <button class="secondary" id="copyPromptBtn" style="flex:0 0 auto">📋 Copy Prompt to Clipboard</button>
+                    <button class="secondary" id="copyPromptBtn" style="flex:0 0 auto">📋 Copy Prompt to
+                        Clipboard</button>
                     <span id="copyNote" class="small copy-note" aria-live="polite" style="flex:0 0 auto"></span>
                 </div>
 
@@ -254,7 +255,8 @@
                 <label class="small muted" for="toolId" style="display:block;margin-bottom:6px">Tool folder id</label>
                 <input id="toolId" type="text" class="title-input" placeholder="pomodoro" autocomplete="off"
                     style="margin-bottom:12px" />
-                <label class="small muted" for="commitMsg" style="display:block;margin-bottom:6px">Commit message</label>
+                <label class="small muted" for="commitMsg" style="display:block;margin-bottom:6px">Commit
+                    message</label>
                 <input id="commitMsg" type="text" class="title-input" placeholder="Add a new tool" autocomplete="off"
                     style="margin-bottom:12px" />
                 <label class="small" style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
@@ -441,6 +443,30 @@ Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`ht
         $("title").addEventListener("input", () => {
             if (!idTouched) $("toolId").value = slug($("title").value);
         });
+        $("code").addEventListener("input", () => {
+            const titleInput = $("title");
+            const descInput = $("desc");
+
+            // Don't overwrite either field if the user has already entered something.
+            if (titleInput.value.trim() || descInput.value.trim()) return;
+
+            const match = $("code").value.match(/<!--\s*TOOL_META\s*([\s\S]*?)\s*-->/i);
+            if (!match) return;
+
+            try {
+                const metadata = JSON.parse(match[1]);
+                if (typeof metadata.name !== "string" || typeof metadata.description !== "string") return;
+
+                titleInput.value = metadata.name.trim();
+                descInput.value = metadata.description.trim();
+
+                // Runs the existing title listener, which updates the tool ID if it hasn't been edited.
+                titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+            } catch {
+                // Ignore incomplete or invalid JSON while the user is typing.
+            }
+        });
+
         $("commitMsg").value = "Add a new web tool";
 
         (async () => {
