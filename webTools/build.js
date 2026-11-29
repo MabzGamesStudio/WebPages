@@ -17,6 +17,7 @@ const OUT = join(ROOT, "..", "pages", "webTools");
 const STATIC_FILES = [
     "index.html",
     "add.html",
+    "edit.html",
     { from: "css/styles.css", to: "css/styles.css" },
     { from: "js/app.js", to: "js/app.js" },
     { from: "js/embed.js", to: "js/embed.js" },
