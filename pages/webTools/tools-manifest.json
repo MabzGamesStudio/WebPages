@@ -14,11 +14,12 @@
   {
     "id": "calc",
     "name": "Calc",
-    "description": "A simple, responsive calculator for everyday arithmetic. Use the buttons or your keyboard to enter calculations.",
+    "description": "A simple, responsive calculator for everyday arithmetic and trigonometry. Use the buttons or your keyboard to enter calculations.",
     "tags": [
       "calculator",
       "math",
-      "arithmetic"
+      "arithmetic",
+      "trigonometry"
     ]
   },
   {

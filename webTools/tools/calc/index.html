@@ -2,8 +2,8 @@
 <!-- TOOL_META
 {
   "name": "Calc",
-  "description": "A simple, responsive calculator for everyday arithmetic. Use the buttons or your keyboard to enter calculations.",
-  "tags": ["calculator", "math", "arithmetic"]
+  "description": "A simple, responsive calculator for everyday arithmetic and trigonometry. Use the buttons or your keyboard to enter calculations.",
+  "tags": ["calculator", "math", "arithmetic", "trigonometry"]
 }
 -->
 <html lang="en">
@@ -164,8 +164,40 @@
       *, *::before, *::after { transition-duration: .01ms !important; }
     }
   </style>
-</head>
+
+<style>
+    .wt-site-nav {
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 20px;
+        background: var(--bg2, #11141b);
+        color: var(--text, #e6e8ee);
+        border-bottom: 1px solid var(--border, #262c3a);
+        font-family: system-ui, sans-serif;
+    }
+    .wt-site-nav h1 { margin: 0; font-size: 20px; }
+    .wt-site-nav nav { display: flex; align-items: center; gap: 8px; }
+    .wt-site-nav nav a {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 8px 12px; color: inherit; text-decoration: none; border-radius: 8px;
+    }
+    .wt-site-nav nav a:hover,
+    .wt-site-nav nav a:focus-visible { background: var(--panel2, #1c2130); }
+    @media (max-width: 640px) {
+        .wt-site-nav { flex-wrap: wrap; padding: 10px 14px; }
+    }
+</style></head>
 <body>
+<header class="top wt-site-nav" data-webtools-nav>
+    <h1>🧰 Web Tools</h1>
+    <nav>
+        <a href="../index.html" target="_top"><span class="nav-icon">🔍</span>Home</a>
+        <a href="../add.html" target="_top"><span class="nav-icon">➕</span>Add</a>
+    </nav>
+</header>
   <header>
     <h1>Calc</h1>
     <p>A simple calculator for everyday arithmetic.</p>
@@ -179,29 +211,33 @@
       </div>
 
       <div class="keys" aria-label="Calculator keys">
+        <button type="button" class="function" data-action="sin" aria-label="Sine">sin</button>
+        <button type="button" class="function" data-action="cos" aria-label="Cosine">cos</button>
+        <button type="button" class="function" data-action="tan" aria-label="Tangent">tan</button>
+        <button type="button" class="operator" data-operator="/" aria-label="Divide">÷</button>
+
         <button type="button" class="function" data-action="clear" aria-label="Clear all">AC</button>
         <button type="button" class="function" data-action="sign" aria-label="Toggle sign">±</button>
         <button type="button" class="function" data-action="percent" aria-label="Percent">%</button>
-        <button type="button" class="operator" data-operator="/" aria-label="Divide">÷</button>
+        <button type="button" class="operator" data-operator="*" aria-label="Multiply">×</button>
 
         <button type="button" data-digit="7">7</button>
         <button type="button" data-digit="8">8</button>
         <button type="button" data-digit="9">9</button>
-        <button type="button" class="operator" data-operator="*" aria-label="Multiply">×</button>
+        <button type="button" class="operator" data-operator="-" aria-label="Subtract">−</button>
 
         <button type="button" data-digit="4">4</button>
         <button type="button" data-digit="5">5</button>
         <button type="button" data-digit="6">6</button>
-        <button type="button" class="operator" data-operator="-" aria-label="Subtract">−</button>
+        <button type="button" class="operator" data-operator="+" aria-label="Add">+</button>
 
         <button type="button" data-digit="1">1</button>
         <button type="button" data-digit="2">2</button>
         <button type="button" data-digit="3">3</button>
-        <button type="button" class="operator" data-operator="+" aria-label="Add">+</button>
+        <button type="button" class="equals" data-action="equals" aria-label="Equals" style="grid-row: span 2;">=</button>
 
         <button type="button" class="zero" data-digit="0">0</button>
         <button type="button" data-action="decimal" aria-label="Decimal point">.</button>
-        <button type="button" class="equals" data-action="equals" aria-label="Equals">=</button>
       </div>
 
       <p class="hint">Keyboard: numbers, + − × ÷, Enter, Backspace, Esc</p>
@@ -331,6 +367,32 @@
         render();
       }
 
+      function applyTrig(func) {
+        if (current === "Error") return;
+        const value = Number(current);
+        let result;
+        
+        switch (func) {
+          case "sin":
+            result = Math.sin(value);
+            break;
+          case "cos":
+            result = Math.cos(value);
+            break;
+          case "tan":
+            result = Math.tan(value);
+            break;
+          default:
+            return;
+        }
+        
+        previous.textContent = `${func}(${formatNumber(value)}) =`;
+        current = formatNumber(result);
+        startNewNumber = true;
+        justCalculated = true;
+        render();
+      }
+
       document.querySelector(".keys").addEventListener("click", (event) => {
         const button = event.target.closest("button");
         if (!button) return;
@@ -344,6 +406,9 @@
             case "equals": equals(); break;
             case "sign": toggleSign(); break;
             case "percent": percent(); break;
+            case "sin": applyTrig("sin"); break;
+            case "cos": applyTrig("cos"); break;
+            case "tan": applyTrig("tan"); break;
           }
         }
       });

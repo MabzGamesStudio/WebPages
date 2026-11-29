@@ -202,7 +202,8 @@
                 <div class="muted small" style="margin-bottom:10px">This will inject your description into the AI prompt
                     and copy it to your clipboard.</div>
                 <div class="row" style="align-items:center;gap:10px">
-                    <button class="secondary" id="copyPromptBtn" style="flex:0 0 auto">📋 Copy Prompt to Clipboard</button>
+                    <button class="secondary" id="copyPromptBtn" style="flex:0 0 auto">📋 Copy Prompt to
+                        Clipboard</button>
                     <span id="copyNote" class="small copy-note" aria-live="polite" style="flex:0 0 auto"></span>
                 </div>
 
@@ -237,9 +238,11 @@
             <div class="step">
                 <div class="step-title"><span class="step-number">4</span> Finalize</div>
                 <div class="row" style="align-items:center">
-                    <button class="secondary" id="previewBtn">👁️ Preview Page</button>
-                    <button id="saveBtn">💾 Save App Locally</button>
+                    <button class="secondary" id="previewBtn" type="button">👁️ Preview Page</button>
+                    <button id="saveBtn" type="button">💾 Save App Locally</button>
+                    <button class="secondary" id="clearBtn" type="button">Clear all fields</button>
                 </div>
+
                 <div class="status" id="stat" style="margin-top:12px" aria-live="polite"></div>
             </div>
 
@@ -254,7 +257,8 @@
                 <label class="small muted" for="toolId" style="display:block;margin-bottom:6px">Tool folder id</label>
                 <input id="toolId" type="text" class="title-input" placeholder="pomodoro" autocomplete="off"
                     style="margin-bottom:12px" />
-                <label class="small muted" for="commitMsg" style="display:block;margin-bottom:6px">Commit message</label>
+                <label class="small muted" for="commitMsg" style="display:block;margin-bottom:6px">Commit
+                    message</label>
                 <input id="commitMsg" type="text" class="title-input" placeholder="Add a new tool" autocomplete="off"
                     style="margin-bottom:12px" />
                 <label class="small" style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
@@ -437,10 +441,58 @@ Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`ht
 
         // Fill the folder id from the title while the user types (until they edit it).
         let idTouched = false;
+        function clearFields({ clearStatus = true } = {}) {
+            $("title").value = "";
+            $("desc").value = "";
+            $("code").value = "";
+            $("toolId").value = "";
+            $("commitMsg").value = "Add a new web tool";
+
+            // Restore the defaults shown in your HTML/template.
+            $("promptTemplate").value = DEFAULT_TEMPLATE;
+            $("pushToggle").checked = true;
+            idTouched = false;
+
+            $("previewCard").hidden = true;
+            $("preview").removeAttribute("srcdoc");
+
+            $("siteLog").textContent = "";
+            $("siteLog").hidden = true;
+
+            if (clearStatus) $("stat").textContent = "";
+            updatePreview();
+        }
+
+        $("clearBtn").addEventListener("click", () => clearFields());
+
         $("toolId").addEventListener("input", () => { idTouched = true; });
         $("title").addEventListener("input", () => {
             if (!idTouched) $("toolId").value = slug($("title").value);
         });
+        $("code").addEventListener("input", () => {
+            const titleInput = $("title");
+            const descInput = $("desc");
+
+            // Don't overwrite either field if the user has already entered something.
+            if (titleInput.value.trim() || descInput.value.trim()) return;
+
+            const match = $("code").value.match(/<!--\s*TOOL_META\s*([\s\S]*?)\s*-->/i);
+            if (!match) return;
+
+            try {
+                const metadata = JSON.parse(match[1]);
+                if (typeof metadata.name !== "string" || typeof metadata.description !== "string") return;
+
+                titleInput.value = metadata.name.trim();
+                descInput.value = metadata.description.trim();
+
+                // Runs the existing title listener, which updates the tool ID if it hasn't been edited.
+                titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+            } catch {
+                // Ignore incomplete or invalid JSON while the user is typing.
+            }
+        });
+
         $("commitMsg").value = "Add a new web tool";
 
         (async () => {
@@ -455,51 +507,116 @@ Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`ht
             }
         })();
 
-        $("siteSaveBtn").onclick = async () => {
+        function addWebToolsNav(sourceCode) {
+            let html = asPage(sourceCode);
+
+            // Avoid adding the navigation twice.
+            if (html.includes('data-webtools-nav')) return html;
+
+            const navStyle = `
+<style>
+    .wt-site-nav {
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 20px;
+        background: var(--bg2, #11141b);
+        color: var(--text, #e6e8ee);
+        border-bottom: 1px solid var(--border, #262c3a);
+        font-family: system-ui, sans-serif;
+    }
+    .wt-site-nav h1 {
+        margin: 0;
+        font-size: 20px;
+    }
+    .wt-site-nav nav {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .wt-site-nav nav a {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 12px;
+        color: inherit;
+        text-decoration: none;
+        border-radius: 8px;
+    }
+    .wt-site-nav nav a:hover,
+    .wt-site-nav nav a:focus-visible {
+        background: var(--panel2, #1c2130);
+    }
+    @media (max-width: 640px) {
+        .wt-site-nav {
+            flex-wrap: wrap;
+            padding: 10px 14px;
+        }
+    }
+</style>`;
+
+            const navHtml = `
+<header class="top wt-site-nav" data-webtools-nav>
+    <h1>🧰 Web Tools</h1>
+    <nav>
+        <a href="../index.html" target="_top"><span class="nav-icon">🔍</span>Home</a>
+        <a href="../add.html" target="_top"><span class="nav-icon">➕</span>Add</a>
+    </nav>
+</header>`;
+
+            html = html.replace(/<\/head>/i, `${navStyle}</head>`);
+            html = html.replace(/<body\b[^>]*>/i, match => `${match}${navHtml}`);
+
+            return html;
+        }
+
+        // STEP 4: Save
+        $("saveBtn").onclick = () => {
             const title = $("title").value.trim();
             const desc = $("desc").value.trim();
             const code = $("code").value;
-            const id = $("toolId").value.trim() || slug(title);
-            const log = $("siteLog");
-            const write = (line) => { log.hidden = false; log.textContent += (log.textContent ? "\n" : "") + line; };
-            if (!title || !desc || !code.trim()) {
-                $("stat").innerHTML = `<span class="warn">⚠️ Fill in the title, description and AI code first.</span>`;
+
+            if (!title) {
+                $("stat").innerHTML = `<span class="warn">⚠️ Give the tool a title in Step 1 first.</span>`;
+                $("title").focus();
                 return;
             }
-            if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
-                $("stat").innerHTML = `<span class="warn">⚠️ The folder id must be lowercase letters, digits and dashes.</span>`;
+            if (!desc) {
+                $("stat").innerHTML = `<span class="err">❌ App description is required.</span>`;
+                $("desc").focus();
                 return;
             }
-            const button = $("siteSaveBtn");
-            button.disabled = true;
-            log.hidden = false;
-            log.textContent = "";
-            write("Writing…");
+            if (!code.trim()) {
+                $("stat").innerHTML = `<span class="err">❌ Paste the AI generated code first.</span>`;
+                $("code").focus();
+                return;
+            }
+
+            const codeWithNav = addWebToolsNav(code);
+
+            const name = title.substring(0, 40) || "Generated Tool";
+            const tags = autoTags(name, desc, code);
+
+            let tool;
             try {
-                const answer = await fetch("./api/save-tool", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                        id, name: title, description: desc,
-                        tags: autoTags(title, desc, code), code,
-                        commitMessage: $("commitMsg").value.trim() || `Add ${title}`,
-                        push: $("pushToggle").checked,
-                    }),
+                tool = Tools.add({
+                    name,
+                    description: desc,
+                    tags: autoTags(name, desc, codeWithNav),
+                    code: codeWithNav
                 });
-                const result = await answer.json().catch(() => ({}));
-                if (!answer.ok) throw new Error(result.error || `HTTP ${answer.status}`);
-                for (const step of result.steps || []) write(`${step.ok ? "✓" : "✗"} ${step.label}${step.detail ? " — " + step.detail : ""}`);
-                if (result.pushed) write("✓ pushed to GitHub");
-                else if (result.committed) write("• committed locally (not pushed)");
-                $("stat").innerHTML = result.ok
-                    ? `<span class="ok">✅ Saved “${esc(title)}” to the site${result.committed ? " and committed" : ""}${result.pushed ? " and pushed" : ""}.</span>`
-                    : `<span class="err">❌ The tool was written but a git step failed — see the log above.</span>`;
+
             } catch (e) {
-                write("✗ " + (e.message || String(e)));
-                $("stat").innerHTML = `<span class="err">❌ Could not save to the site (is the dev server running?).</span>`;
-            } finally {
-                button.disabled = false;
+                console.error(e);
+                $("stat").innerHTML = `<span class="err">❌ Could not save (browser storage is full or blocked).</span>`;
+                return;
             }
+
+            $("stat").innerHTML = `<span class="ok">✅ Saved “${esc(name)}”.</span> Tags: ${tags.length ? tags.map(t =>
+                `<span class="tag">${esc(t)}</span>`).join(" ") : "<span class='muted'>none found</span>"}
+                            · <a href="${esc(toolHref(tool))}">Open it</a> · <a href="./index.html">Home</a>`;
         };
 
         // STEP 4: Preview
@@ -538,12 +655,37 @@ Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`ht
                 return;
             }
 
+            const codeWithNav = addWebToolsNav(code);
             const name = title.substring(0, 40) || "Generated Tool";
-            const tags = autoTags(name, desc, code);
+            const tags = autoTags(name, desc, codeWithNav);
 
             let tool;
             try {
-                tool = Tools.add({ name, description: desc, tags, code });
+                const params = new URLSearchParams(window.location.search);
+                const editId = params.get("edit");
+
+                if (editId) {
+                    const list = Tools.list();
+                    const idx = list.findIndex(t => t.id === editId);
+                    if (idx !== -1) {
+                        // Strip manifest/site flags so it exports correctly as a local app
+                        const { _manifest, _site, ...rest } = list[idx];
+                        list[idx] = {
+                            ...rest,
+                            name,
+                            description: desc,
+                            tags,
+                            code: codeWithNav
+                        };
+                        Tools.save(list);
+                        tool = list[idx];
+                    } else {
+                        // Fallback if the tool was deleted externally
+                        tool = Tools.add({ name, description: desc, tags, code: codeWithNav });
+                    }
+                } else {
+                    tool = Tools.add({ name, description: desc, tags, code: codeWithNav });
+                }
             } catch (e) {
                 console.error(e);
                 $("stat").innerHTML = `<span class="err">❌ Could not save (browser storage is full or blocked).</span>`;
@@ -553,13 +695,6 @@ Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`ht
             $("stat").innerHTML = `<span class="ok">✅ Saved “${esc(name)}”.</span> Tags: ${tags.length ? tags.map(t =>
                 `<span class="tag">${esc(t)}</span>`).join(" ") : "<span class='muted'>none found</span>"}
                             · <a href="${esc(toolHref(tool))}">Open it</a> · <a href="./index.html">Home</a>`;
-
-            // Optional: clear form after successful save
-            $("title").value = "";
-            $("desc").value = "";
-            $("code").value = "";
-            $("previewCard").hidden = true;
-            $("preview").removeAttribute("srcdoc");
         };
     </script>
 </body>
