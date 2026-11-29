@@ -12,17 +12,6 @@
     ]
   },
   {
-    "id": "calc",
-    "name": "Calc",
-    "description": "A simple, responsive calculator for everyday arithmetic and trigonometry. Use the buttons or your keyboard to enter calculations.",
-    "tags": [
-      "calculator",
-      "math",
-      "arithmetic",
-      "trigonometry"
-    ]
-  },
-  {
     "id": "image-compressor",
     "name": "Image Compressor",
     "description": "Resize images and preview JPG or PNG exports, with an estimated output size as you adjust settings. Save the result or copy it to your clipboard.",
