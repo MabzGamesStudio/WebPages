@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0d12">
+  <title>Image Compressor</title>
+  <!-- TOOL_META
+  {
+    "name": "Image Compressor",
+    "description": "Resize images and preview JPG or PNG exports, with an estimated output size as you adjust settings. Save the result or copy it to your clipboard.",
+    "tags": ["image", "compressor", "jpg"]
+  }
+  -->
+  <style>
+    :root {
+      --bg:#0b0d12; --bg2:#11141b; --panel:#161a23; --panel2:#1c2130;
+      --border:#262c3a; --text:#e6e8ee; --muted:#9aa3b2;
+      --accent:#7c9cff; --accent2:#22d3ee; --ok:#34d399; --warn:#fbbf24; --err:#f87171;
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      background: radial-gradient(ellipse at 50% -15%, #19223a 0, transparent 55%), var(--bg);
+    }
+
+    .shell { width: min(920px, calc(100% - 32px)); margin: 0 auto; padding: 42px 0 56px; }
+    header { margin-bottom: 28px; }
+    h1 { margin: 0 0 8px; font-size: clamp(1.8rem, 5vw, 2.4rem); letter-spacing: -.04em; }
+    header p, .hint { color: var(--muted); }
+    header p { margin: 0; max-width: 660px; line-height: 1.55; }
+
+    .panel {
+      padding: 24px;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: color-mix(in srgb, var(--panel) 94%, transparent);
+      box-shadow: 0 18px 60px #0004;
+    }
+
+    .dropzone {
+      display: grid;
+      place-items: center;
+      min-height: 185px;
+      padding: 24px;
+      text-align: center;
+      border: 1.5px dashed #3b4560;
+      border-radius: 14px;
+      background: var(--bg2);
+      transition: border-color .15s, background .15s;
+    }
+    .dropzone.dragover { border-color: var(--accent2); background: #14202a; }
+    .dropzone strong { display: block; margin-bottom: 6px; }
+    .dropzone p { margin: 0 0 14px; color: var(--muted); }
+
+    input[type="file"] {
+      width: 1px;
+      height: 1px;
+      position: absolute;
+      opacity: 0;
+      overflow: hidden;
+    }
+
+    .button, .file-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      padding: 0 16px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      color: #0b1020;
+      background: var(--accent);
+      font: inherit;
+      font-weight: 650;
+      text-decoration: none;
+      cursor: pointer;
+      transition: filter .15s, transform .15s, opacity .15s;
+    }
+    .button:hover, .file-button:hover { filter: brightness(1.1); }
+    .button:active, .file-button:active { transform: translateY(1px); }
+    .button:focus-visible, .file-button:focus-visible,
+    input:focus-visible, select:focus-visible {
+      outline: 3px solid var(--accent2);
+      outline-offset: 3px;
+    }
+    .button:disabled { opacity: .45; cursor: not-allowed; }
+    .button.secondary { color: var(--text); background: var(--panel2); border-color: var(--border); }
+
+    .settings {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 20px;
+    }
+    .setting {
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      background: var(--bg2);
+    }
+    .setting label, .label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+    output { color: var(--accent2); font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    input[type="range"]:disabled { opacity: .45; cursor: not-allowed; }
+    select {
+      width: 100%;
+      min-height: 42px;
+      padding: 0 10px;
+      color: var(--text);
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font: inherit;
+    }
+    .estimate {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 8px;
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: .92rem;
+    }
+    .estimate strong { color: var(--ok); font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+    .hint { margin: 8px 0 0; font-size: .84rem; line-height: 1.45; }
+    .status { min-height: 24px; margin: 16px 0 0; color: var(--muted); font-size: .92rem; }
+    .status.error { color: var(--err); }
+    .status.success { color: var(--ok); }
+
+    /* Preview cards and image frames keep a fixed footprint to prevent page jumps. */
+    .results {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 22px;
+    }
+    .preview-card {
+      min-width: 0;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--bg2);
+    }
+    .preview-card h2 { margin: 0 0 10px; font-size: .95rem; font-weight: 650; }
+
+    .preview-stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      min-height: 180px;
+      max-height: 320px;
+      overflow: hidden;
+      border-radius: 9px;
+      background-color: #0b0d12;
+      background-image:
+        linear-gradient(45deg, #171b25 25%, transparent 25%),
+        linear-gradient(-45deg, #171b25 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #171b25 75%),
+        linear-gradient(-45deg, transparent 75%, #171b25 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+
+    /* Full frame + object-fit:contain ensures the image is never cropped. */
+    .preview-stage img {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      object-position: center;
+      opacity: 0;
+      transition: opacity .18s ease;
+    }
+    .preview-stage.has-image img { opacity: 1; }
+
+    .skeleton {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      background: linear-gradient(110deg, #151a24 8%, #202737 18%, #151a24 33%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s linear infinite;
+      color: var(--muted);
+      font-size: .85rem;
+      text-align: center;
+    }
+    .preview-stage.has-image .skeleton { display: none; }
+    .preview-stage.is-updating img { opacity: .24; }
+    .preview-stage.is-updating .skeleton {
+      display: grid;
+      background: #10141cbb;
+      animation: none;
+      backdrop-filter: blur(2px);
+    }
+    @keyframes shimmer {
+      to { background-position-x: -200%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+
+    .file-info {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 20px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: .84rem;
+      overflow-wrap: anywhere;
+    }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+    @media (max-width: 640px) {
+      .shell { width: min(100% - 22px, 520px); padding: 26px 0 36px; }
+      .panel { padding: 16px; }
+      .settings, .results { grid-template-columns: 1fr; }
+      .preview-stage { aspect-ratio: 4 / 3; min-height: 190px; }
+      .actions .button { flex: 1 1 130px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <h1>Image Compressor</h1>
+      <p>Adjust JPG quality or resize an image, preview the result, then save it or copy it to your clipboard. Everything runs in your browser.</p>
+    </header>
+
+    <section class="panel" aria-label="Image compression tool">
+      <div class="dropzone" id="dropzone">
+        <div>
+          <strong>Choose an image or drop it here</strong>
+          <p>JPG, PNG, WebP, GIF, and other browser-supported image formats</p>
+          <label class="file-button" for="fileInput">Choose image</label>
+          <input id="fileInput" type="file" accept="image/*">
+        </div>
+      </div>
+
+      <div class="settings">
+        <div class="setting">
+          <label for="format">Export format</label>
+          <select id="format">
+            <option value="jpeg">JPG — adjustable compression</option>
+            <option value="png">PNG — lossless, resize only</option>
+          </select>
+          <p class="hint" id="formatHint">JPG quality controls compression. Transparent areas become white.</p>
+        </div>
+
+        <div class="setting">
+          <label for="scale"><span>Image size</span><output id="scaleValue" for="scale">100%</output></label>
+          <input id="scale" type="range" min="10" max="100" value="100" step="1">
+          <p class="hint" id="dimensionHint">Scale width and height proportionally.</p>
+        </div>
+
+        <div class="setting" id="qualitySetting">
+          <label for="quality"><span>JPG quality</span><output id="qualityValue" for="quality">80%</output></label>
+          <input id="quality" type="range" min="10" max="100" value="80" step="1">
+          <p class="hint">Lower quality usually creates a smaller JPG file.</p>
+        </div>
+
+        <div class="setting">
+          <div class="label-row">Estimated output size</div>
+          <div class="estimate" aria-live="polite">
+            <strong id="estimateValue">—</strong>
+            <span id="estimateNote">Choose an image to estimate its export size.</span>
+          </div>
+          <p class="hint">Calculated by encoding a preview with your selected settings.</p>
+        </div>
+      </div>
+
+      <p class="status" id="status" role="status" aria-live="polite">Select an image to get started.</p>
+
+      <div class="results" aria-label="Image previews">
+        <article class="preview-card">
+          <h2>Original</h2>
+          <div class="preview-stage" id="originalStage">
+            <div class="skeleton" aria-hidden="true">Choose an image to preview it</div>
+            <img id="originalPreview" alt="Original image preview">
+          </div>
+          <div class="file-info">
+            <span id="originalDimensions"></span>
+            <span id="originalSize"></span>
+          </div>
+        </article>
+
+        <article class="preview-card">
+          <h2 id="outputHeading">Export preview</h2>
+          <div class="preview-stage" id="outputStage">
+            <div class="skeleton" aria-hidden="true">Export preview will appear here</div>
+            <img id="outputPreview" alt="Export preview">
+          </div>
+          <div class="file-info">
+            <span id="outputDimensions"></span>
+            <span id="outputSize"></span>
+          </div>
+        </article>
+      </div>
+
+      <div class="actions">
+        <button class="button secondary" id="copyButton" type="button" disabled>Copy image</button>
+        <a class="button" id="saveButton" href="#" download="image.jpg" aria-disabled="true">Save / export image</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const fileInput = $("fileInput");
+      const dropzone = $("dropzone");
+      const quality = $("quality");
+      const scale = $("scale");
+      const format = $("format");
+      const status = $("status");
+      const saveButton = $("saveButton");
+      const copyButton = $("copyButton");
+
+      let selectedFile = null;
+      let image = null;
+      let originalUrl = null;
+      let outputUrl = null;
+      let updateTimer = null;
+      let updateToken = 0;
+
+      function formatBytes(bytes) {
+        if (!Number.isFinite(bytes)) return "—";
+        if (bytes < 1024) return `${bytes} B`;
+        return `${(bytes / 1024).toFixed(1)} KB (${(bytes / 1024 / 1024).toFixed(2)} MB)`;
+      }
+
+      function setStatus(message, kind = "") {
+        status.textContent = message;
+        status.className = `status${kind ? ` ${kind}` : ""}`;
+      }
+
+      function dimensions() {
+        const factor = Number(scale.value) / 100;
+        return {
+          width: Math.max(1, Math.round(image.naturalWidth * factor)),
+          height: Math.max(1, Math.round(image.naturalHeight * factor))
+        };
+      }
+
+      function markUpdating() {
+        $("outputStage").classList.add("is-updating");
+        $("outputStage").classList.remove("has-image");
+        $("outputStage").querySelector(".skeleton").textContent = image
+          ? "Updating preview…"
+          : "Export preview will appear here";
+      }
+
+      function encodeCurrentSettings() {
+        return new Promise((resolve, reject) => {
+          const { width, height } = dimensions();
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+
+          const context = canvas.getContext("2d");
+          if (!context) {
+            reject(new Error("Your browser could not create an image preview."));
+            return;
+          }
+
+          if (format.value === "jpeg") {
+            context.fillStyle = "#ffffff";
+            context.fillRect(0, 0, width, height);
+          }
+          context.drawImage(image, 0, 0, width, height);
+
+          const mime = format.value === "png" ? "image/png" : "image/jpeg";
+          const q = format.value === "png" ? undefined : Number(quality.value) / 100;
+
+          canvas.toBlob((blob) => {
+            if (blob) resolve({ blob, width, height, mime });
+            else reject(new Error("The browser could not encode this image."));
+          }, mime, q);
+        });
+      }
+
+      function clearOutput() {
+        if (outputUrl) URL.revokeObjectURL(outputUrl);
+        outputUrl = null;
+        $("outputPreview").removeAttribute("src");
+        $("outputStage").classList.remove("has-image", "is-updating");
+        $("outputStage").querySelector(".skeleton").textContent = "Export preview will appear here";
+        $("outputDimensions").textContent = "";
+        $("outputSize").textContent = "";
+        $("estimateValue").textContent = "—";
+        $("estimateNote").textContent = "Choose an image to estimate its export size.";
+        saveButton.removeAttribute("href");
+        saveButton.setAttribute("aria-disabled", "true");
+        copyButton.disabled = true;
+      }
+
+      async function refreshPreview() {
+        const token = ++updateToken;
+        $("qualityValue").textContent = `${quality.value}%`;
+        $("scaleValue").textContent = `${scale.value}%`;
+        if (!image) return;
+
+        $("estimateValue").textContent = "Calculating…";
+        $("estimateNote").textContent = "Encoding preview…";
+        markUpdating();
+
+        try {
+          const result = await encodeCurrentSettings();
+          if (token !== updateToken) return;
+
+          if (outputUrl) URL.revokeObjectURL(outputUrl);
+          outputUrl = URL.createObjectURL(result.blob);
+
+          $("outputPreview").src = outputUrl;
+          $("outputStage").classList.remove("is-updating");
+          $("outputStage").classList.add("has-image");
+          $("outputDimensions").textContent = `${result.width} × ${result.height} px`;
+          $("outputSize").textContent = formatBytes(result.blob.size);
+          $("estimateValue").textContent = formatBytes(result.blob.size);
+          $("estimateNote").textContent = `${result.width} × ${result.height} px`;
+          $("outputHeading").textContent = `${format.value === "png" ? "PNG" : "JPG"} preview`;
+
+          const baseName = selectedFile.name.replace(/\.[^.]+$/, "") || "image";
+          saveButton.href = outputUrl;
+          saveButton.download = `${baseName}-export.${format.value === "png" ? "png" : "jpg"}`;
+          saveButton.setAttribute("aria-disabled", "false");
+          copyButton.disabled = false;
+          setStatus("Preview updated. Save or copy the image when ready.", "success");
+        } catch (error) {
+          if (token !== updateToken) return;
+          $("estimateValue").textContent = "Unavailable";
+          $("estimateNote").textContent = "";
+          setStatus(error.message || "Could not create the preview.", "error");
+        }
+      }
+
+      function schedulePreview() {
+        clearTimeout(updateTimer);
+        updateToken++;
+        $("qualityValue").textContent = `${quality.value}%`;
+        $("scaleValue").textContent = `${scale.value}%`;
+
+        if (!image) return;
+        copyButton.disabled = true;
+        saveButton.removeAttribute("href");
+        saveButton.setAttribute("aria-disabled", "true");
+        $("estimateValue").textContent = "Calculating…";
+        $("estimateNote").textContent = "Encoding preview…";
+        markUpdating();
+        updateTimer = setTimeout(refreshPreview, 180);
+      }
+
+      function loadFile(file) {
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+          setStatus("Please choose a supported image file.", "error");
+          return;
+        }
+
+        selectedFile = file;
+        image = null;
+        clearOutput();
+        $("originalStage").classList.remove("has-image");
+        $("originalStage").querySelector(".skeleton").textContent = "Loading image…";
+
+        if (originalUrl) URL.revokeObjectURL(originalUrl);
+        originalUrl = URL.createObjectURL(file);
+
+        const img = new Image();
+        img.onload = () => {
+          image = img;
+          $("originalPreview").src = originalUrl;
+          $("originalStage").classList.add("has-image");
+          $("originalDimensions").textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
+          $("originalSize").textContent = formatBytes(file.size);
+          $("dimensionHint").textContent =
+            `Original: ${img.naturalWidth} × ${img.naturalHeight} px. Scale width and height proportionally.`;
+          setStatus("Image loaded. Creating your export preview…");
+          refreshPreview();
+        };
+        img.onerror = () => {
+          $("originalStage").classList.remove("has-image");
+          $("originalStage").querySelector(".skeleton").textContent = "Could not load this image";
+          setStatus("This image could not be opened by your browser.", "error");
+        };
+        img.src = originalUrl;
+      }
+
+      function updateFormatControls() {
+        const isPng = format.value === "png";
+        quality.disabled = isPng;
+        $("qualitySetting").style.opacity = isPng ? ".55" : "1";
+        $("formatHint").textContent = isPng
+          ? "PNG is lossless: the quality slider is disabled. Only the image dimensions change."
+          : "JPG quality controls compression. Transparent areas become white.";
+        schedulePreview();
+      }
+
+      async function copyImage() {
+        if (!image) return;
+        if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
+          setStatus("Image clipboard copy is not supported here. Use Save / export image instead.", "error");
+          return;
+        }
+
+        copyButton.disabled = true;
+        try {
+          const result = await encodeCurrentSettings();
+          await navigator.clipboard.write([new ClipboardItem({ [result.mime]: result.blob })]);
+          setStatus(`${format.value.toUpperCase()} image copied to clipboard.`, "success");
+        } catch (error) {
+          const message = error && error.name === "NotAllowedError"
+            ? "Clipboard access was blocked. Allow clipboard access or save the image instead."
+            : "Could not copy the image. Clipboard access may require a secure connection.";
+          setStatus(message, "error");
+        } finally {
+          copyButton.disabled = !image;
+        }
+      }
+
+      fileInput.addEventListener("change", () => loadFile(fileInput.files[0]));
+      quality.addEventListener("input", schedulePreview);
+      scale.addEventListener("input", schedulePreview);
+      format.addEventListener("change", updateFormatControls);
+      copyButton.addEventListener("click", copyImage);
+
+      saveButton.addEventListener("click", (event) => {
+        if (saveButton.getAttribute("aria-disabled") === "true") event.preventDefault();
+      });
+
+      ["dragenter", "dragover"].forEach((name) => {
+        dropzone.addEventListener(name, (event) => {
+          event.preventDefault();
+          dropzone.classList.add("dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach((name) => {
+        dropzone.addEventListener(name, (event) => {
+          event.preventDefault();
+          dropzone.classList.remove("dragover");
+        });
+      });
+      dropzone.addEventListener("drop", (event) => loadFile(event.dataTransfer.files[0]));
+
+      window.addEventListener("beforeunload", () => {
+        if (originalUrl) URL.revokeObjectURL(originalUrl);
+        if (outputUrl) URL.revokeObjectURL(outputUrl);
+      });
+    })();
+  </script>
+</body>
+</html>

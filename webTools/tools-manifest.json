@@ -23,6 +23,16 @@
     ]
   },
   {
+    "id": "image-compressor",
+    "name": "Image Compressor",
+    "description": "Resize images and preview JPG or PNG exports, with an estimated output size as you adjust settings. Save the result or copy it to your clipboard.",
+    "tags": [
+      "image",
+      "compressor",
+      "jpg"
+    ]
+  },
+  {
     "id": "qr-tool",
     "name": "QR Studio",
     "description": "Create single or dynamic (looping) QR codes from text, files, images, or video. Scan QRs with your camera and save the decoded result.",
