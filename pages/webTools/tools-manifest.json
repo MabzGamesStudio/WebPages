@@ -32,6 +32,18 @@
     ]
   },
   {
+    "id": "project-zip-packer",
+    "name": "Project ZIP Packer",
+    "description": "Select a local project folder, leave out bulky folders, and download a ZIP or single TXT file for sharing or AI-assisted review.",
+    "tags": [
+      "zip",
+      "txt",
+      "project",
+      "file-upload",
+      "ai-prompt"
+    ]
+  },
+  {
     "id": "qr-tool",
     "name": "QR Studio",
     "description": "Create single or dynamic (looping) QR codes from text, files, images, or video. Scan QRs with your camera and save the decoded result.",
