@@ -572,51 +572,51 @@ Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`ht
             return html;
         }
 
-        $("siteSaveBtn").onclick = async () => {
+        // STEP 4: Save
+        $("saveBtn").onclick = () => {
             const title = $("title").value.trim();
             const desc = $("desc").value.trim();
             const code = $("code").value;
-            const id = $("toolId").value.trim() || slug(title);
-            const log = $("siteLog");
-            const write = (line) => { log.hidden = false; log.textContent += (log.textContent ? "\n" : "") + line; };
-            if (!title || !desc || !code.trim()) {
-                $("stat").innerHTML = `<span class="warn">⚠️ Fill in the title, description and AI code first.</span>`;
+
+            if (!title) {
+                $("stat").innerHTML = `<span class="warn">⚠️ Give the tool a title in Step 1 first.</span>`;
+                $("title").focus();
                 return;
             }
-            if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
-                $("stat").innerHTML = `<span class="warn">⚠️ The folder id must be lowercase letters, digits and dashes.</span>`;
+            if (!desc) {
+                $("stat").innerHTML = `<span class="err">❌ App description is required.</span>`;
+                $("desc").focus();
                 return;
             }
-            const button = $("siteSaveBtn");
-            button.disabled = true;
-            log.hidden = false;
-            log.textContent = "";
-            write("Writing…");
+            if (!code.trim()) {
+                $("stat").innerHTML = `<span class="err">❌ Paste the AI generated code first.</span>`;
+                $("code").focus();
+                return;
+            }
+
+            const codeWithNav = addWebToolsNav(code);
+
+            const name = title.substring(0, 40) || "Generated Tool";
+            const tags = autoTags(name, desc, code);
+
+            let tool;
             try {
-                const answer = await fetch("./api/save-tool", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                        id, name: title, description: desc,
-                        tags: autoTags(title, desc, code), code,
-                        commitMessage: $("commitMsg").value.trim() || `Add ${title}`,
-                        push: $("pushToggle").checked,
-                    }),
+                tool = Tools.add({
+                    name,
+                    description: desc,
+                    tags: autoTags(name, desc, codeWithNav),
+                    code: codeWithNav
                 });
-                const result = await answer.json().catch(() => ({}));
-                if (!answer.ok) throw new Error(result.error || `HTTP ${answer.status}`);
-                for (const step of result.steps || []) write(`${step.ok ? "✓" : "✗"} ${step.label}${step.detail ? " — " + step.detail : ""}`);
-                if (result.pushed) write("✓ pushed to GitHub");
-                else if (result.committed) write("• committed locally (not pushed)");
-                $("stat").innerHTML = result.ok
-                    ? `<span class="ok">✅ Saved “${esc(title)}” to the site${result.committed ? " and committed" : ""}${result.pushed ? " and pushed" : ""}.</span>`
-                    : `<span class="err">❌ The tool was written but a git step failed — see the log above.</span>`;
+
             } catch (e) {
-                write("✗ " + (e.message || String(e)));
-                $("stat").innerHTML = `<span class="err">❌ Could not save to the site (is the dev server running?).</span>`;
-            } finally {
-                button.disabled = false;
+                console.error(e);
+                $("stat").innerHTML = `<span class="err">❌ Could not save (browser storage is full or blocked).</span>`;
+                return;
             }
+
+            $("stat").innerHTML = `<span class="ok">✅ Saved “${esc(name)}”.</span> Tags: ${tags.length ? tags.map(t =>
+                `<span class="tag">${esc(t)}</span>`).join(" ") : "<span class='muted'>none found</span>"}
+                            · <a href="${esc(toolHref(tool))}">Open it</a> · <a href="./index.html">Home</a>`;
         };
 
         // STEP 4: Preview
@@ -656,19 +656,36 @@ Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`ht
             }
 
             const codeWithNav = addWebToolsNav(code);
-
             const name = title.substring(0, 40) || "Generated Tool";
-            const tags = autoTags(name, desc, code);
+            const tags = autoTags(name, desc, codeWithNav);
 
             let tool;
             try {
-                tool = Tools.add({
-                    name,
-                    description: desc,
-                    tags: autoTags(name, desc, codeWithNav),
-                    code: codeWithNav
-                });
+                const params = new URLSearchParams(window.location.search);
+                const editId = params.get("edit");
 
+                if (editId) {
+                    const list = Tools.list();
+                    const idx = list.findIndex(t => t.id === editId);
+                    if (idx !== -1) {
+                        // Strip manifest/site flags so it exports correctly as a local app
+                        const { _manifest, _site, ...rest } = list[idx];
+                        list[idx] = {
+                            ...rest,
+                            name,
+                            description: desc,
+                            tags,
+                            code: codeWithNav
+                        };
+                        Tools.save(list);
+                        tool = list[idx];
+                    } else {
+                        // Fallback if the tool was deleted externally
+                        tool = Tools.add({ name, description: desc, tags, code: codeWithNav });
+                    }
+                } else {
+                    tool = Tools.add({ name, description: desc, tags, code: codeWithNav });
+                }
             } catch (e) {
                 console.error(e);
                 $("stat").innerHTML = `<span class="err">❌ Could not save (browser storage is full or blocked).</span>`;

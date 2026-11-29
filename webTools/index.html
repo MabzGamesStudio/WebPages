@@ -254,6 +254,7 @@
                 <button class="secondary" id="siteDeleteBtn" hidden>🗑️ Delete site apps</button>
                 <button class="secondary" id="localDeleteBtn">🧹 Delete local apps</button>
                 <button class="secondary" id="hideBtn">🙈 Hide apps</button>
+                <button class="secondary" id="editCodeBtn">✏️ Edit Code</button>
                 <button class="ghost" id="hiddenBtn" hidden>👁 Hidden (0)</button>
             </div>
             <!-- Selection toolbar: shown while picking apps with checkboxes. -->
@@ -342,10 +343,10 @@
         function saveHidden(set) {
             try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...set])); } catch { }
         }
-        let mode = null;                 // null | "site" | "local" | "hide"
+        let mode = null;                 // null | "site" | "local" | "hide" | "edit"
         const selected = new Set();
         let lastDocs = [];               // docs currently rendered (after hidden filter + search)
-        const isEligible = (doc, m) => m === "hide" ? true : (m === "site" ? !!doc._manifest : !doc._manifest);
+        const isEligible = (doc, m) => m === "hide" || m === "edit" ? true : (m === "site" ? !!doc._manifest : !doc._manifest);
         /* ---------- Seed manifest if present ---------- */
         (async () => {
             try {
@@ -402,9 +403,32 @@
                     cb.setAttribute("aria-label", `Select ${doc.name}`);
                     card.appendChild(cb);
                     card.addEventListener("click", (e) => {
-                        if (e.target !== cb) cb.checked = !cb.checked;
-                        if (cb.checked) selected.add(doc.id); else selected.delete(doc.id);
-                        card.classList.toggle("checked", cb.checked);
+                        if (mode === "edit") {
+                            // Single-select mode: clear previous selection and select this one
+                            if (selected.has(doc.id)) {
+                                // Deselecting the currently selected card
+                                selected.clear();
+                                cb.checked = false;
+                                card.classList.remove("checked");
+                            } else {
+                                // Clear all other selections
+                                selected.clear();
+                                document.querySelectorAll(".card.selectable.checked").forEach(c => {
+                                    c.classList.remove("checked");
+                                    const otherCb = c.querySelector(".pick");
+                                    if (otherCb) otherCb.checked = false;
+                                });
+                                // Select this card
+                                selected.add(doc.id);
+                                cb.checked = true;
+                                card.classList.add("checked");
+                            }
+                        } else {
+                            // Multi-select mode (original behavior)
+                            if (e.target !== cb) cb.checked = !cb.checked;
+                            if (cb.checked) selected.add(doc.id); else selected.delete(doc.id);
+                            card.classList.toggle("checked", cb.checked);
+                        }
                         updateSelCount();
                     });
                 }
@@ -435,10 +459,10 @@
             const item = e.target.closest("[data-export]");
             if (!item) return;
             setMenu(false);
-            // Only local tools that don't already exist on the site are exported.
-            const local = await localOnlyTools();
-            if (!local.length) { alert("No local tools to export yet."); return; }
-            const json = JSON.stringify(local, null, 2);
+            // Export any app with non-empty code (includes local apps and edited site apps)
+            const exportable = Tools.list().filter(t => t.code && t.code.trim());
+            if (!exportable.length) { alert("No apps with code to export yet."); return; }
+            const json = JSON.stringify(exportable, null, 2);
             if (item.dataset.export === "download") {
                 const blob = new Blob([json], { type: "application/json" });
                 const a = document.createElement("a");
@@ -735,9 +759,16 @@
             const n = selected.size;
             document.getElementById("selCount").textContent = `${n} selected`;
             selectActionBtn.disabled = !n;
-            const elig = lastDocs.filter(d => isEligible(d, mode));
-            const all = elig.length > 0 && elig.every(d => selected.has(d.id));
-            document.getElementById("selectAllBtn").textContent = all ? "Select none" : "Select all";
+            const selectAllBtn = document.getElementById("selectAllBtn");
+            if (mode === "edit") {
+                // Hide select all button in edit mode (single-select)
+                selectAllBtn.hidden = true;
+            } else {
+                selectAllBtn.hidden = false;
+                const elig = lastDocs.filter(d => isEligible(d, mode));
+                const all = elig.length > 0 && elig.every(d => selected.has(d.id));
+                selectAllBtn.textContent = all ? "Select none" : "Select all";
+            }
         }
         function updateHiddenBtn() {
             const n = hiddenIds().size;
@@ -749,16 +780,16 @@
             const hidden = hiddenIds();
             const count = Tools.list().filter(t => !hidden.has(t.id) && isEligible(t, m)).length;
             if (!count) {
-                alert(m === "site" ? "No site apps to delete." : m === "local" ? "No local apps to delete." : "No apps to hide.");
+                alert(m === "site" ? "No site apps to delete." : m === "local" ? "No local apps to delete." : m === "edit" ? "No apps to edit." : "No apps to hide.");
                 return;
             }
             mode = m;
             selected.clear();
             manageBar.hidden = true;
             selectBar.hidden = false;
-            selectTitle.textContent = m === "site" ? "Delete apps from the website" : m === "local" ? "Delete local apps" : "Hide apps on this device";
-            selectActionBtn.textContent = m === "hide" ? "🙈 Hide selected" : "🗑️ Delete selected";
-            selectActionBtn.className = m === "hide" ? "secondary" : "danger";
+            selectTitle.textContent = m === "site" ? "Delete apps from the website" : m === "local" ? "Delete local apps" : m === "edit" ? "Select an app to edit its code" : "Hide apps on this device";
+            selectActionBtn.textContent = m === "hide" ? "🙈 Hide selected" : m === "edit" ? "✏️ Edit selected" : "🗑️ Delete selected";
+            selectActionBtn.className = m === "hide" || m === "edit" ? "secondary" : "danger";
             render(await searchTools(document.getElementById("q").value));
         }
         async function exitMode() {
@@ -771,6 +802,7 @@
         document.getElementById("siteDeleteBtn").onclick = () => enterMode("site");
         document.getElementById("localDeleteBtn").onclick = () => enterMode("local");
         document.getElementById("hideBtn").onclick = () => enterMode("hide");
+        document.getElementById("editCodeBtn").onclick = () => enterMode("edit");
         document.getElementById("selectCancelBtn").onclick = exitMode;
         document.getElementById("selectAllBtn").onclick = async () => {
             const elig = lastDocs.filter(d => isEligible(d, mode));
@@ -829,7 +861,18 @@
             confirmCancel.textContent = "Cancel";
             confirmOk.hidden = false;
         }
-        selectActionBtn.onclick = openConfirm;
+        selectActionBtn.onclick = () => {
+            if (mode === "edit") {
+                if (selected.size !== 1) {
+                    alert("Please select exactly one app to edit.");
+                    return;
+                }
+                const editId = [...selected][0];
+                window.location.href = `./edit.html?id=${encodeURIComponent(editId)}`;
+                return;
+            }
+            openConfirm();
+        };
         confirmCancel.onclick = closeConfirm;
         confirmModal.addEventListener("click", (e) => { if (e.target === confirmModal) closeConfirm(); });
         confirmOk.onclick = async () => {
