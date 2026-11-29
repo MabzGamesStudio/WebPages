@@ -1,17 +1,5 @@
 [
   {
-    "id": "add-upload",
-    "name": "Project ZIP Packer",
-    "description": "Select a local project folder, leave out bulky folders, and download a ZIP or single TXT file for sharing or AI-assisted review.",
-    "tags": [
-      "zip",
-      "txt",
-      "project",
-      "file-upload",
-      "ai-prompt"
-    ]
-  },
-  {
     "id": "calc",
     "name": "Calc",
     "description": "A simple, responsive calculator for everyday arithmetic. Use the buttons or your keyboard to enter calculations.",
