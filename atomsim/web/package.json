@@ -6,7 +6,8 @@
   "scripts": {
     "wasm": "cd .. && wasm-pack build --release --target web --out-dir web/src/pkg -- --features wasm",
     "dev": "vite",
-    "build": "npm run wasm && tsc --noEmit && vite build",
+    "build:project": "npm run wasm && tsc --noEmit && vite build",
+    "build": "npm run wasm && tsc --noEmit && vite build --outDir ../../pages/atomSim --emptyOutDir",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
