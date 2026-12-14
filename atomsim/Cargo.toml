@@ -1,0 +1,25 @@
+[package]
+name = "atomsim"
+version = "0.1.0"
+edition = "2021"
+description = "Circuit editor + multiscale atom-level circuit simulator core (Rust -> WASM)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+wasm-bindgen = { version = "0.2", optional = true }
+console_error_panic_hook = { version = "0.1", optional = true }
+
+[features]
+# Browser build:  wasm-pack build --release --target web -- --features wasm
+wasm = ["dep:wasm-bindgen", "dep:console_error_panic_hook"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
