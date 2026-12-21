@@ -1,0 +1,42 @@
+.settings { flex: 1; overflow-y: auto; padding: 1.2rem 0; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  h2, p { margin: 0; }
+}
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; align-items: start; }
+
+.model {
+  border-top: 1px solid var(--line);
+  padding-top: 0.6rem;
+  summary { cursor: pointer; overflow-wrap: anywhere; }
+  summary small { color: var(--muted); margin-left: 0.6rem; }
+  .grid { margin: 0.8rem 0; }
+}
+
+.log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 420px;
+  overflow: auto;
+  font-size: 0.82rem;
+
+  &__entry {
+    border-top: 1px solid var(--line);
+    padding: 0.4rem 0;
+    overflow-wrap: anywhere;
+    time { color: var(--muted); }
+    pre { margin: 0.3rem 0 0; white-space: pre-wrap; background: var(--code); padding: 0.5rem; border-radius: 6px; }
+    &--error b { color: var(--danger); }
+    &--warn b { color: var(--temp); }
+  }
+}
