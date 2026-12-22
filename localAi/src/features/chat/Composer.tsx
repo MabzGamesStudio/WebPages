@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { isIOS } from '../../lib/device';
 
 interface Props {
   images: string[];
@@ -11,11 +12,14 @@ interface Props {
   onStop: () => void;
   onFiles: (files: Iterable<File>) => void;
   onRemoveImage: (index: number) => void;
+  onPrev: () => void;
+  onNext: () => void;
 }
 
-export function Composer({ images, canAttach, problem, busy, generatingHere, disabled, onSend, onStop, onFiles, onRemoveImage }: Props) {
+export function Composer({ images, canAttach, problem, busy, generatingHere, disabled, onSend, onStop, onFiles, onRemoveImage, onPrev, onNext }: Props) {
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const canSend = !busy && !disabled && (text.trim() !== '' || images.length > 0);
 
   // Grows with the text, up to half the window height, then scrolls.
@@ -56,15 +60,15 @@ export function Composer({ images, canAttach, problem, busy, generatingHere, dis
       <textarea
         ref={field}
         value={text}
-        placeholder="Message your model. Enter adds a new line; use Send (or Ctrl/Cmd+Enter) to send."
+        placeholder={isIOS ? 'Message your model. Return adds a new line; tap Send to send.' : 'Message your model. Enter sends, Shift+Enter adds a new line.'}
         aria-label="Message"
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => {
           if (canAttach && e.clipboardData.files.length) onFiles(e.clipboardData.files);
         }}
         onKeyDown={(e) => {
-          // Enter is a normal new line. Only Ctrl/Cmd+Enter sends.
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+          // Desktop: Enter sends, Shift+Enter is a new line. iPhone and iPad: Return is always a new line.
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.ctrlKey || e.metaKey || (!isIOS && !e.shiftKey))) {
             e.preventDefault();
             submit();
           }
@@ -72,6 +76,30 @@ export function Composer({ images, canAttach, problem, busy, generatingHere, dis
       />
       <div className="composer__actions">
         <span className="spacer" />
+        {canAttach && (
+          <>
+            <button className="button" onClick={() => picker.current?.click()} disabled={generatingHere}>
+              Image{images.length ? ` (${images.length})` : ''}
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => {
+                onFiles(e.target.files ?? []);
+                e.target.value = '';
+              }}
+            />
+          </>
+        )}
+        <button className="button button--icon" onClick={onPrev} aria-label="Previous message" title="Previous message">
+          ↑
+        </button>
+        <button className="button button--icon" onClick={onNext} aria-label="Next message" title="Next message">
+          ↓
+        </button>
         {generatingHere ? (
           <button className="button button--danger" onClick={onStop}>
             Stop

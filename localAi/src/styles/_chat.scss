@@ -28,7 +28,8 @@
   &__messages {
     flex: 1;
     overflow-y: auto;
-    padding: 1rem 0;
+    // Padding lives on the inner column so the sticky copy bar can sit flush with the top edge.
+    > .column { padding-top: 1rem; padding-bottom: 1rem; }
     font-size: var(--fs);
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
@@ -81,21 +82,32 @@
   }
   &__step--error { color: var(--danger); }
   &__notice { font-size: 0.82rem; color: var(--temp); margin: 0.4rem 0 0; }
-  &__error { color: var(--danger); margin: 0.4rem 0; }
+  &__error { color: var(--danger); margin: 0.4rem 0; white-space: pre-wrap; }
 }
 
 .summary {
-  border-block: 1px dashed var(--line);
-  padding: 0.4rem 0;
-  margin-bottom: 1.2rem;
+  margin: 0 0 1.2rem;
   font-size: 0.85rem;
   color: var(--muted);
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    cursor: pointer;
+    list-style: none;
+    &::-webkit-details-marker { display: none; }
+    &::before, &::after { content: ''; flex: 1; border-top: 2px dashed var(--accent); }
+    span { text-align: center; color: var(--accent); font-weight: 600; }
+  }
   p { white-space: pre-wrap; }
 }
 
 .code {
   margin: 0.8rem 0;
   &__bar {
+    position: sticky; // stays in view while you scroll through a long block
+    top: 0;
+    z-index: 1;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -133,3 +145,6 @@
     img { display: block; width: 64px; height: 64px; object-fit: cover; }
   }
 }
+
+.chat--temp .chat__header { border-bottom: 2px dashed var(--temp); }
+.button--icon { padding-inline: 0.7rem; font-weight: 700; }

@@ -3,7 +3,7 @@ import type { Chat, Settings } from '../types';
 import * as db from './db';
 import { log } from './log';
 import { newId } from './providers';
-import { resolveDefaults } from './defaults';
+import { resolveDefaults, toMode } from './defaults';
 
 const SETTINGS_KEY = 'localai.settings';
 
@@ -22,6 +22,8 @@ export const DEFAULT_SETTINGS: Settings = {
   searchType: 'none',
   searchUrl: '',
   searchToken: '',
+  torSearchUrl: '',
+  torSearchToken: '',
 };
 
 function loadSettings(): Settings {
@@ -34,6 +36,9 @@ function loadSettings(): Settings {
       if (saved[k] !== undefined && saved[k] !== '') old[k === 'defaultModel' ? 'model' : k] = saved[k];
     if (Object.keys(old).length && !saved.rules)
       merged.rules = [{ id: 'all:*', chatType: 'all', model: '*', values: old }];
+    merged.rules = merged.rules.map((r) =>
+      r.values.webSearch === undefined ? r : { ...r, values: { ...r.values, webSearch: toMode(r.values.webSearch) } },
+    );
     return merged;
   } catch (e) {
     log('warn', 'Saved settings could not be read; using defaults', e);
@@ -78,11 +83,11 @@ export function updateSettings(patch: Partial<Settings>) {
 }
 
 const storageFailed = () =>
-  setState({ storageError: 'Chats could not be saved in this browser. See the log in Settings.' });
+  setState({ storageError: 'Chats could not be saved in this browser. See the browser console for details.' });
 
 export async function initStore() {
   try {
-    const stored = (await db.loadChats()).map((c) => ({ ...c, reasoning: c.reasoning ?? 'default' }));
+    const stored = (await db.loadChats()).map((c) => ({ ...c, reasoning: c.reasoning ?? 'default', webSearch: toMode(c.webSearch) }));
     const ids = new Set(state.chats.map((c) => c.id));
     setState({ chats: [...state.chats, ...stored.filter((c) => !ids.has(c.id))], loaded: true });
   } catch {

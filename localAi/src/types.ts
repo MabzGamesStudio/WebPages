@@ -1,4 +1,5 @@
 export type ProviderKind = 'ollama' | 'lmstudio' | 'llamacpp' | 'openai';
+export type SearchMode = 'off' | 'on' | 'tor';
 export type Capability = boolean | null; // null = the server does not say
 export type Override = 'auto' | 'on' | 'off';
 
@@ -27,7 +28,7 @@ export interface ModelOverride {
 /** Everything that can be given a default, for chats in general, a chat type, a model, or both. */
 export interface ChatDefaults {
   model: string; // '' = first model
-  webSearch: boolean;
+  webSearch: SearchMode;
   reasoning: Reasoning;
   systemPrompt: string;
   compressAt: number; // percent of usable context
@@ -62,12 +63,16 @@ export interface Settings {
   searchType: 'none' | 'proxy' | 'searxng';
   searchUrl: string;
   searchToken: string;
+  /** Search proxy that reaches the web through Tor (see searxng/). Empty = Tor option hidden. */
+  torSearchUrl: string;
+  torSearchToken: string;
 }
 
 export interface ToolStep {
   id: string;
   name: string;
   query: string;
+  via?: 'tor';
   status: 'running' | 'done' | 'error';
   result?: string;
   sources?: { title: string; url: string }[];
@@ -85,15 +90,23 @@ export interface Message {
   model?: string;
 }
 
+export interface CompressionMark {
+  at: number;
+  summary: string;
+  basic?: boolean;
+}
+
 export interface Chat {
   id: string;
   title: string;
   temporary: boolean;
   model: string;
-  webSearch: boolean;
+  webSearch: SearchMode;
   reasoning: Reasoning;
   messages: Message[];
   summary?: string;
+  /** Where each compression happened, in order. `at` is the index of the first message after the cut. */
+  marks?: CompressionMark[];
   /** Number of leading messages that are represented by `summary`. */
   summarized: number;
   /** Correction factor learned from the server's real token counts. */

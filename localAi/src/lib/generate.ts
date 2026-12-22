@@ -1,9 +1,9 @@
 import type { Message, ToolStep } from '../types';
-import { effective } from './defaults';
+import { effective, marksOf } from './defaults';
 import { buildHistory, chatTokens, compress, estimate, limitsFor, needsCompression } from './context';
 import { log } from './log';
 import { newId, ollamaLoadedContext, streamChat, type ToolCall, type WireMessage } from './providers';
-import { SEARCH_TOOL, searchConfigured, webSearch } from './search';
+import { SEARCH_TOOL, searchTarget, webSearch } from './search';
 import { findChat, getState, patchChat, persist, setRemoveHandler, setState, updateSettings } from './store';
 
 const MAX_TOOL_ROUNDS = 4;
@@ -55,7 +55,11 @@ async function compressIfNeeded(chatId: string, signal: AbortSignal, force = fal
   status(chatId, 'Compressing earlier messages…');
   const result = await compress(chat, settings, signal, force);
   if (!result) return false;
-  patchChat(chatId, () => ({ summary: result.summary, summarized: result.summarized }));
+  patchChat(chatId, (c) => ({
+    summary: result.summary,
+    summarized: result.summarized,
+    marks: [...marksOf(c), { at: result.summarized, summary: result.summary, basic: result.basic }],
+  }));
   persist(chatId);
   return result.basic ? 'basic' : true;
 }
@@ -128,7 +132,7 @@ async function reply(chatId: string) {
     if (chatTokens(chat, settings) > limits.contextWindow - limits.reserve)
       notices.push('This chat looks larger than the context window; the model may not see all of it.');
 
-    const useSearch = chat.webSearch && limits.tools && searchConfigured(settings);
+    const useSearch = limits.tools && !!searchTarget(settings, chat.webSearch);
     const history: WireMessage[] = buildHistory(
       chat,
       settings,
@@ -176,7 +180,7 @@ async function reply(chatId: string) {
 
       history.push({ role: 'assistant', content: result.content, toolCalls: result.toolCalls });
       for (const call of result.toolCalls) {
-        const output = await runTool(chatId, call, edit, signal, chat.temporary, limits.contextWindow);
+        const output = await runTool(chatId, call, edit, signal, chat.temporary, limits.contextWindow, chat.webSearch === 'tor' ? 'tor' : 'on');
         history.push({ role: 'tool', content: output, callId: call.id, name: call.name });
       }
       status(chatId, 'Reading results…');
@@ -219,16 +223,17 @@ async function runTool(
   signal: AbortSignal,
   temporary: boolean,
   contextWindow: number,
+  mode: 'on' | 'tor',
 ): Promise<string> {
   const query = String(call.args.query ?? '').trim();
   if (call.name !== 'web_search' || !query) return 'Error: unknown tool or missing query.';
-  const step: ToolStep = { id: newId(), name: call.name, query, status: 'running' };
+  const step: ToolStep = { id: newId(), name: call.name, query, status: 'running', via: mode === 'tor' ? 'tor' : undefined };
   edit((m) => ({ steps: [...(m.steps ?? []), step] }));
   status(chatId, 'Searching the web…');
   const update = (patch: Partial<ToolStep>) =>
     edit((m) => ({ steps: m.steps?.map((s) => (s.id === step.id ? { ...s, ...patch } : s)) }));
   try {
-    const results = await webSearch(getState().settings, query, signal, temporary);
+    const results = await webSearch(getState().settings, query, signal, temporary, mode);
     const output = results.length
       ? results.map((r, i) => `[${i + 1}] ${r.title}\n${r.url}\n${r.snippet}`).join('\n\n')
       : 'No results found.';

@@ -61,7 +61,7 @@ export const MessageView = memo(function MessageView({
       {m.steps?.map((s) => (
         <details key={s.id} className={`message__step message__step--${s.status}`}>
           <summary>
-            {s.status === 'running' ? 'Searching' : s.status === 'done' ? 'Searched' : 'Search failed'}: {s.query}
+            {s.status === 'running' ? 'Searching' : s.status === 'done' ? 'Searched' : 'Search failed'}{s.via ? ' (Tor)' : ''}: {s.query}
           </summary>
           {s.result && <p>{s.result}</p>}
           <ul>

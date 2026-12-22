@@ -108,7 +108,11 @@ export async function request(
         ...connectionHints(url).map((h) => `- ${h}`),
       ].join('\n'),
     );
-    throw new Error(`${reason}: ${shownUrl}. See the log in Settings.`, { cause: e });
+    // The browser hides why a request failed (CORS, mixed content, offline all look alike), so list the usual causes.
+    throw new Error(
+      [`${reason}: ${shownUrl}`, '', 'Things to check:', ...connectionHints(url).map((h) => `- ${h}`)].join('\n'),
+      { cause: e },
+    );
   } finally {
     clearTimeout(timer);
   }

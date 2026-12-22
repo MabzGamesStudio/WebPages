@@ -1,4 +1,4 @@
-import type { Settings } from '../types';
+import type { SearchMode, Settings } from '../types';
 import { log } from './log';
 import { request } from './net';
 
@@ -22,20 +22,31 @@ export interface SearchResult {
 }
 
 export const searchConfigured = (s: Settings) => s.searchType !== 'none' && s.searchUrl.trim() !== '';
+export const torAvailable = (s: Settings) => s.torSearchUrl.trim() !== '';
+
+/** Where a search should go for this mode, or null if that mode is not set up. */
+export function searchTarget(s: Settings, mode: SearchMode) {
+  if (mode === 'tor') return torAvailable(s) ? { type: 'proxy' as const, url: s.torSearchUrl, token: s.torSearchToken } : null;
+  if (mode === 'on') return searchConfigured(s) ? { type: s.searchType, url: s.searchUrl, token: s.searchToken } : null;
+  return null;
+}
 
 export async function webSearch(
   s: Settings,
   query: string,
   signal?: AbortSignal,
   privateQuery = false,
+  mode: 'on' | 'tor' = 'on',
 ): Promise<SearchResult[]> {
-  const base = s.searchUrl.trim().replace(/\/+$/, '').replace(/\/search$/, '');
+  const target = searchTarget(s, mode);
+  if (!target) throw new Error(mode === 'tor' ? 'Tor search is not set up in Settings' : 'Web search is not set up in Settings');
+  const base = target.url.trim().replace(/\/+$/, '').replace(/\/search$/, '');
   const url =
-    `${base}/search?q=${encodeURIComponent(query)}` + (s.searchType === 'searxng' ? '&format=json' : '');
+    `${base}/search?q=${encodeURIComponent(query)}` + (target.type === 'searxng' ? '&format=json' : '');
   const headers: Record<string, string> = {};
-  if (s.searchType === 'proxy' && s.searchToken) headers.Authorization = `Bearer ${s.searchToken}`;
+  if (target.type === 'proxy' && target.token) headers.Authorization = `Bearer ${target.token}`;
 
-  const res = await request(url, { headers, signal }, { label: 'Web search', timeoutMs: 20000, privateBody: privateQuery });
+  const res = await request(url, { headers, signal }, { label: mode === 'tor' ? 'Web search (Tor)' : 'Web search', timeoutMs: 20000, privateBody: privateQuery });
   let data: any;
   try {
     data = await res.json();

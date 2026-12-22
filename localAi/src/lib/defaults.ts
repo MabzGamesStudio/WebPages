@@ -1,8 +1,8 @@
-import type { ChatDefaults, Chat, Reasoning, Rule, Settings } from '../types';
+import type { ChatDefaults, Chat, CompressionMark, Reasoning, Rule, SearchMode, Settings } from '../types';
 
 export const BASE_DEFAULTS: ChatDefaults = {
   model: '',
-  webSearch: false,
+  webSearch: 'off',
   reasoning: 'default',
   systemPrompt: '',
   compressAt: 75,
@@ -23,6 +23,12 @@ export function resolveDefaults(s: Settings, temporary: boolean, model: string):
     .sort((a, b) => rank(a) - rank(b))
     .reduce<ChatDefaults>((acc, r) => ({ ...acc, ...r.values }), { ...BASE_DEFAULTS });
 }
+
+/** Older versions stored web search as true/false. */
+export const toMode = (v: unknown): SearchMode => (v === true ? 'on' : v === 'on' || v === 'tor' ? v : 'off');
+
+export const marksOf = (chat: Chat): CompressionMark[] =>
+  chat.marks ?? (chat.summary ? [{ at: chat.summarized, summary: chat.summary }] : []);
 
 export const effective = (s: Settings, chat: Pick<Chat, 'temporary' | 'model'>) =>
   resolveDefaults(s, chat.temporary, chat.model);

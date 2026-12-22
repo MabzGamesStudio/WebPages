@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { inheritedDefaults, reasoningChoices, setRule } from '../../lib/defaults';
+import { searchConfigured, torAvailable } from '../../lib/search';
 import { updateSettings, useStore } from '../../lib/store';
 import type { ChatDefaults, Rule } from '../../types';
 
@@ -16,7 +17,7 @@ export function DefaultsPanel() {
     updateSettings({ rules: setRule(settings.rules, chatType, model, { [key]: value }) });
   const hint = (key: keyof ChatDefaults, show: (v: never) => string) => `Inherit (${show(inherited[key] as never) || 'none'})`;
 
-  const bool = (key: 'webSearch' | 'unloadAfterReply' | 'expandReasoning', label: string, help?: string) => (
+  const bool = (key: 'unloadAfterReply' | 'expandReasoning', label: string, help?: string) => (
     <label>
       {label}
       <select
@@ -93,7 +94,15 @@ export function DefaultsPanel() {
             </select>
           </label>
         )}
-        {bool('webSearch', 'Web search on in new chats')}
+        <label>
+          Web search in new chats
+          <select value={own.webSearch ?? ''} onChange={(e) => set('webSearch', e.target.value || undefined)}>
+            <option value="">{hint('webSearch', (v: string) => v)}</option>
+            <option value="off">Off</option>
+            {(searchConfigured(settings) || own.webSearch === 'on') && <option value="on">On</option>}
+            {(torAvailable(settings) || own.webSearch === 'tor') && <option value="tor">Tor on</option>}
+          </select>
+        </label>
         <label>
           Reasoning
           <select

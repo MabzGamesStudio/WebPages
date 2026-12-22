@@ -40,7 +40,7 @@ Browsers cannot query search engines directly, so the app talks to a small searc
 HOST=0.0.0.0 ALLOWED_ORIGIN=https://your-site.example PROXY_TOKEN=pick-something npm run search-proxy
 ```
 
-Then in Settings choose "Included search proxy". Turn **Web search** on in a chat (the
+Then in Settings choose "Included search proxy". Pick **Web search: on** in a chat (the
 dropdown at the top); it appears only for models that support tools. The text that tells
 the model when to search is editable under Web search in Settings.
 
@@ -54,7 +54,9 @@ SECRET=$(openssl rand -hex 32) PROXY_TOKEN=pick-something \
   ALLOWED_ORIGIN=https://your-site.example docker compose up -d --build
 ```
 
-In Settings choose "Included search proxy" and enter `http://<that machine>:8787` and the token.
+In Settings, under "Tor search", enter `http://<that machine>:8787` and the token. The chat's web search
+dropdown then offers **Tor on**; that option is hidden until a Tor search URL is set. You can keep both: the
+plain proxy for **on** and the Tor stack for **Tor on** (run them on different ports).
 
 What matters in SearXNG's `settings.yml` (already set in `searxng/settings.yml`):
 
@@ -123,14 +125,17 @@ The app never stores temporary chats, but your LLM server is separate:
   defaults apply.
 - **Defaults**: Settings, Defaults lets you set web search, reasoning, system prompt, compression and display
   per chat type (stored/temporary), per model, or both. The most specific match wins.
-- **Sending**: Enter adds a new line; use the Send button or Ctrl/Cmd+Enter.
+- **Sending**: on desktop Enter sends and Shift+Enter adds a new line. On iPhone and iPad, Return always adds a
+  new line; tap Send. Ctrl/Cmd+Enter sends everywhere.
+- **Compression marks**: each compression leaves a dashed marker in the chat at the point it happened; open it to read the summary.
+- **Errors**: shown where they happen (Settings banners, the chat). Technical detail goes to the browser console.
 - Settings, including any API key, are saved unencrypted in this browser's localStorage.
 
 ## Layout
 
 ```
 src/features/chat       chat screen
-src/features/settings   settings, model overrides, log
+src/features/settings   settings, defaults, model overrides
 src/lib                 server APIs, storage, compression, tools
 src/styles              SCSS
 server/search-proxy.mjs web-search proxy

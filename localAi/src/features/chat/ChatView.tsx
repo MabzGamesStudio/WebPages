@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { chatTokens, limitsFor } from '../../lib/context';
-import { effective, reasoningChoices, resolveDefaults } from '../../lib/defaults';
+import { effective, marksOf, reasoningChoices, resolveDefaults } from '../../lib/defaults';
 import { compressNow, retry, send, stop } from '../../lib/generate';
 import { log } from '../../lib/log';
 import { toDataUrl } from '../../lib/images';
-import { searchConfigured } from '../../lib/search';
+import { searchConfigured, torAvailable } from '../../lib/search';
 import { patchChat, persist, useStore } from '../../lib/store';
-import type { Chat, Reasoning } from '../../types';
+import type { Chat, Reasoning, SearchMode } from '../../types';
 import { Composer } from './Composer';
 import { MessageView } from './MessageView';
 
@@ -20,7 +20,6 @@ export function ChatView({ chat }: { chat: Chat }) {
   const [problem, setProblem] = useState('');
   const [away, setAway] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const stick = useRef(true);
   const lastInput = useRef(0);
   const ourTop = useRef(0); // where we last scrolled to ourselves
@@ -31,6 +30,10 @@ export function ChatView({ chat }: { chat: Chat }) {
   const used = chatTokens(chat, settings);
   const percent = Math.min(100, Math.round((used / limits.contextWindow) * 100));
   const searchReady = searchConfigured(settings);
+  const torReady = torAvailable(settings);
+  const searchValue: SearchMode =
+    (chat.webSearch === 'on' && searchReady) || (chat.webSearch === 'tor' && torReady) ? chat.webSearch : 'off';
+  const marks = marksOf(chat);
   const last = chat.messages[chat.messages.length - 1];
   const choices = reasoningChoices(settings, chat.model);
   const attached = limits.vision ? images : [];
@@ -59,6 +62,24 @@ export function ChatView({ chat }: { chat: Chat }) {
     setAway(false);
     el.scrollTop = el.scrollHeight;
     ourTop.current = el.scrollTop;
+  };
+
+  /** Moves to the start of the previous or next message, relative to what is on screen. */
+  const step = (dir: -1 | 1) => {
+    const el = scroller.current;
+    if (!el) return;
+    lastInput.current = Date.now();
+    const top = el.getBoundingClientRect().top;
+    const items = Array.from(el.querySelectorAll<HTMLElement>('[data-msg]'));
+    const offset = (n: HTMLElement) => n.getBoundingClientRect().top - top;
+    const target = dir < 0 ? [...items].reverse().find((n) => offset(n) < -8) : items.find((n) => offset(n) > 8);
+    if (dir < 0) {
+      stick.current = false;
+      setAway(true);
+    }
+    if (target) el.scrollTo({ top: el.scrollTop + offset(target) - 8, behavior: 'smooth' });
+    else if (dir > 0) jump();
+    else el.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const change = (patch: Partial<Chat>) => {
@@ -91,7 +112,7 @@ export function ChatView({ chat }: { chat: Chat }) {
   };
 
   return (
-    <div className={`chat chat--${d.fontSize}`}>
+    <div className={`chat chat--${d.fontSize}${chat.temporary ? ' chat--temp' : ''}`}>
       <header className="chat__header">
         <div className="chat__controls">
           <select aria-label="Model" value={chat.model} disabled={here} onChange={(e) => pickModel(e.target.value)}>
@@ -105,13 +126,14 @@ export function ChatView({ chat }: { chat: Chat }) {
           {limits.tools && (
             <select
               aria-label="Web search"
-              value={chat.webSearch && searchReady ? 'on' : 'off'}
-              disabled={!searchReady || here}
-              title={searchReady ? '' : 'Set up web search in Settings first'}
-              onChange={(e) => change({ webSearch: e.target.value === 'on' })}
+              value={searchValue}
+              disabled={(!searchReady && !torReady) || here}
+              title={searchReady || torReady ? '' : 'Set up web search in Settings first'}
+              onChange={(e) => change({ webSearch: e.target.value as SearchMode })}
             >
               <option value="off">Web search: off</option>
-              <option value="on">Web search: on</option>
+              {searchReady && <option value="on">Web search: on</option>}
+              {torReady && <option value="tor">Web search: Tor on</option>}
             </select>
           )}
           {limits.reasoning && (
@@ -127,24 +149,6 @@ export function ChatView({ chat }: { chat: Chat }) {
                 </option>
               ))}
             </select>
-          )}
-          {limits.vision && (
-            <>
-              <button className="button" onClick={() => picker.current?.click()} disabled={here}>
-                Image{images.length ? ` (${images.length})` : ''}
-              </button>
-              <input
-                ref={picker}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => {
-                  void addFiles(e.target.files ?? []);
-                  e.target.value = '';
-                }}
-              />
-            </>
           )}
         </div>
         <div className="chat__meterrow">
@@ -192,13 +196,17 @@ export function ChatView({ chat }: { chat: Chat }) {
             </p>
           )}
           {chat.messages.map((m, i) => (
-            <div key={m.id}>
-              {i === chat.summarized && chat.summary && (
-                <details className="summary">
-                  <summary>Messages above were compressed into a summary for the model</summary>
-                  <p>{chat.summary}</p>
-                </details>
-              )}
+            <div key={m.id} data-msg>
+              {marks
+                .filter((k) => k.at === i)
+                .map((k, n) => (
+                  <details key={n} className="summary">
+                    <summary>
+                      <span>Compressed here{k.basic ? ' (basic trim)' : ''}: earlier messages are sent to the model as a summary</span>
+                    </summary>
+                    <p>{k.summary}</p>
+                  </details>
+                ))}
               <MessageView message={m} expandReasoning={d.expandReasoning} />
             </div>
           ))}
@@ -222,6 +230,8 @@ export function ChatView({ chat }: { chat: Chat }) {
         <Composer
           images={attached}
           canAttach={limits.vision}
+          onPrev={() => step(-1)}
+          onNext={() => step(1)}
           problem={problem}
           busy={!!busy}
           generatingHere={here}

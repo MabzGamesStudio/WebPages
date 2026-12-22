@@ -5,7 +5,6 @@ import { webSearch } from '../../lib/search';
 import { getState, updateSettings, useStore } from '../../lib/store';
 import type { Settings } from '../../types';
 import { DefaultsPanel } from './DefaultsPanel';
-import { LogPanel } from './LogPanel';
 import { ModelSettings } from './ModelSettings';
 
 type Result = { ok: boolean; text: string } | null;
@@ -17,6 +16,7 @@ export function SettingsPage() {
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<Result>(null);
   const [searchResult, setSearchResult] = useState<Result>(null);
+  const [torResult, setTorResult] = useState<Result>(null);
 
   // Changing the connection makes the fetched model list stale.
   const connection = (patch: Partial<Settings>) => {
@@ -31,7 +31,7 @@ export function SettingsPage() {
       show({ ok: true, text: await action() });
     } catch (e) {
       log('error', `${label} failed`, e);
-      show({ ok: false, text: `${(e as Error).message} (details in the log below)` });
+      show({ ok: false, text: (e as Error).message });
     } finally {
       setWorking(false);
     }
@@ -207,6 +207,57 @@ export function SettingsPage() {
             />
           </label>
           {banner(searchResult)}
+
+          <h3>Tor search (optional)</h3>
+          <p className="muted">
+            Address of a search proxy that goes out through Tor (the <code>searxng/</code> setup in the README). When
+            set, "Web search: Tor on" appears in the chat header.
+          </p>
+          <div className="grid">
+            <label>
+              Tor search URL
+              <input
+                type="url"
+                value={settings.torSearchUrl}
+                placeholder="http://192.168.1.50:8787"
+                onChange={(e) => {
+                  setTorResult(null);
+                  updateSettings({ torSearchUrl: e.target.value });
+                }}
+              />
+            </label>
+            <label>
+              Tor proxy token (if you set one)
+              <input
+                type="password"
+                autoComplete="off"
+                value={settings.torSearchToken}
+                onChange={(e) => updateSettings({ torSearchToken: e.target.value })}
+              />
+            </label>
+          </div>
+          {settings.torSearchUrl && (
+            <div className="row">
+              <button
+                className="button"
+                disabled={working}
+                onClick={() =>
+                  run(
+                    'Tor search test',
+                    async () => {
+                      const r = await webSearch(getState().settings, 'open source software', undefined, false, 'tor');
+                      if (!r.length) throw new Error('The search worked but returned no results');
+                      return `Tor search works: ${r.length} results.`;
+                    },
+                    setTorResult,
+                  )
+                }
+              >
+                Test Tor search
+              </button>
+            </div>
+          )}
+          {banner(torResult)}
         </section>
 
         <section className="card">
@@ -237,8 +288,6 @@ export function SettingsPage() {
             </label>
           </div>
         </section>
-
-        <LogPanel />
       </div>
     </div>
   );
