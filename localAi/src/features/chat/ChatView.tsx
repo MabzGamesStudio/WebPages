@@ -1,88 +1,189 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { chatTokens, limitsFor } from '../../lib/context';
+import { effective, reasoningChoices, resolveDefaults } from '../../lib/defaults';
 import { compressNow, retry, send, stop } from '../../lib/generate';
+import { log } from '../../lib/log';
+import { toDataUrl } from '../../lib/images';
 import { searchConfigured } from '../../lib/search';
 import { patchChat, persist, useStore } from '../../lib/store';
-import type { Chat } from '../../types';
+import type { Chat, Reasoning } from '../../types';
 import { Composer } from './Composer';
 import { MessageView } from './MessageView';
+
+const MAX_IMAGES = 4;
+const NEAR_BOTTOM = 24;
 
 export function ChatView({ chat }: { chat: Chat }) {
   const { settings, busy } = useStore();
   const [note, setNote] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const [problem, setProblem] = useState('');
+  const [away, setAway] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const stick = useRef(true);
+  const lastInput = useRef(0);
+  const ourTop = useRef(0); // where we last scrolled to ourselves
   const limits = limitsFor(settings, chat.model);
+  const d = effective(settings, chat);
   const known = settings.models.some((m) => m.id === chat.model);
   const here = busy?.chatId === chat.id;
   const used = chatTokens(chat, settings);
   const percent = Math.min(100, Math.round((used / limits.contextWindow) * 100));
   const searchReady = searchConfigured(settings);
   const last = chat.messages[chat.messages.length - 1];
+  const choices = reasoningChoices(settings, chat.model);
+  const attached = limits.vision ? images : [];
 
+  // Follow new text only while the reader is at the bottom and not touching the list.
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current && Date.now() - lastInput.current > 200) {
+      el.scrollTop = el.scrollHeight;
+      ourTop.current = el.scrollTop;
+    }
   }, [chat.messages]);
   useEffect(() => setNote(''), [chat.messages.length]);
+
+  const userIntent = (up: boolean) => {
+    lastInput.current = Date.now();
+    if (up) {
+      stick.current = false;
+      setAway(true);
+    }
+  };
+  const jump = () => {
+    const el = scroller.current;
+    if (!el) return;
+    stick.current = true;
+    setAway(false);
+    el.scrollTop = el.scrollHeight;
+    ourTop.current = el.scrollTop;
+  };
 
   const change = (patch: Partial<Chat>) => {
     patchChat(chat.id, () => patch);
     persist(chat.id);
   };
 
+  const pickModel = (model: string) => {
+    const fresh = resolveDefaults(settings, chat.temporary, model);
+    const valid = reasoningChoices(settings, model).some((c) => c.value === chat.reasoning);
+    change(
+      chat.messages.length
+        ? { model, tokenRatio: undefined, reasoning: valid ? chat.reasoning : 'default' }
+        : { model, tokenRatio: undefined, reasoning: fresh.reasoning, webSearch: fresh.webSearch },
+    );
+  };
+
+  const addFiles = async (files: Iterable<File>) => {
+    if (!limits.vision) return;
+    setProblem('');
+    for (const file of Array.from(files).filter((f) => f.type.startsWith('image/'))) {
+      try {
+        const url = await toDataUrl(file);
+        setImages((list) => (list.length < MAX_IMAGES ? [...list, url] : list));
+      } catch (e) {
+        log('error', `Could not read image ${file.name}`, e);
+        setProblem(`Could not read ${file.name}. Try a JPEG or PNG.`);
+      }
+    }
+  };
+
   return (
-    <div className={`chat${chat.temporary ? ' chat--temp' : ''}`}>
+    <div className={`chat chat--${d.fontSize}`}>
       <header className="chat__header">
-        <span className="badge">{chat.temporary ? 'Temporary' : 'Stored'}</span>
-        <select
-          aria-label="Model"
-          value={chat.model}
-          disabled={here}
-          onChange={(e) => change({ model: e.target.value, tokenRatio: undefined })}
-        >
-          {!known && <option value={chat.model}>{chat.model || 'No model'} (not available)</option>}
-          {settings.models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.id}
-            </option>
-          ))}
-        </select>
-        {limits.tools && (
-          <label className="toggle" title={searchReady ? '' : 'Set up web search in Settings first'}>
-            <input
-              type="checkbox"
-              checked={chat.webSearch && searchReady}
+        <div className="chat__controls">
+          <select aria-label="Model" value={chat.model} disabled={here} onChange={(e) => pickModel(e.target.value)}>
+            {!known && <option value={chat.model}>{chat.model || 'No model'} (not available)</option>}
+            {settings.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id}
+              </option>
+            ))}
+          </select>
+          {limits.tools && (
+            <select
+              aria-label="Web search"
+              value={chat.webSearch && searchReady ? 'on' : 'off'}
               disabled={!searchReady || here}
-              onChange={(e) => change({ webSearch: e.target.checked })}
-            />
-            Web search
-          </label>
-        )}
-        {limits.tools && !searchReady && <a href="#/settings">Set up search</a>}
-        <span className="spacer" />
-        <div className="meter" title={`Estimated ${used} of ${limits.contextWindow} tokens (${limits.contextSource})`}>
-          <span>
-            ~{used.toLocaleString()} / {limits.contextWindow.toLocaleString()}
-          </span>
-          <progress max={100} value={percent} aria-label="Context used" />
+              title={searchReady ? '' : 'Set up web search in Settings first'}
+              onChange={(e) => change({ webSearch: e.target.value === 'on' })}
+            >
+              <option value="off">Web search: off</option>
+              <option value="on">Web search: on</option>
+            </select>
+          )}
+          {limits.reasoning && (
+            <select
+              aria-label="Reasoning"
+              value={choices.some((c) => c.value === chat.reasoning) ? chat.reasoning : 'default'}
+              disabled={here}
+              onChange={(e) => change({ reasoning: e.target.value as Reasoning })}
+            >
+              {choices.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.value === 'default' || c.value === 'off' ? `Reasoning: ${c.value === 'off' ? 'off' : 'default'}` : `Reasoning: ${c.label.toLowerCase()}`}
+                </option>
+              ))}
+            </select>
+          )}
+          {limits.vision && (
+            <>
+              <button className="button" onClick={() => picker.current?.click()} disabled={here}>
+                Image{images.length ? ` (${images.length})` : ''}
+              </button>
+              <input
+                ref={picker}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  void addFiles(e.target.files ?? []);
+                  e.target.value = '';
+                }}
+              />
+            </>
+          )}
         </div>
-        <button
-          className="button"
-          disabled={!!busy || chat.messages.length - chat.summarized < 3}
-          onClick={async () => setNote(await compressNow(chat.id))}
-        >
-          Compress
-        </button>
+        <div className="chat__meterrow">
+          <div className="meter" title={`Estimated ${used} of ${limits.contextWindow} tokens (${limits.contextSource})`}>
+            <progress max={100} value={percent} aria-label="Context used" />
+            <span>
+              ~{used.toLocaleString()} / {limits.contextWindow.toLocaleString()} tokens
+            </span>
+          </div>
+          <button
+            className="button"
+            disabled={!!busy || chat.messages.length - chat.summarized < 3}
+            onClick={async () => setNote(await compressNow(chat.id))}
+          >
+            Compress
+          </button>
+        </div>
       </header>
 
       <div
         className="chat__messages"
         ref={scroller}
+        onWheel={(e) => userIntent(e.deltaY < 0)}
+        onTouchStart={() => userIntent(false)}
+        onTouchMove={() => userIntent(false)}
+        onKeyDown={(e) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && userIntent(true)}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          // New text can make the page grow before this event arrives. Only a move upwards is the reader.
+          if (stick.current && el.scrollTop >= ourTop.current - 2) {
+            ourTop.current = Math.max(ourTop.current, el.scrollTop);
+            return;
+          }
+          const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
+          stick.current = atBottom;
+          if (atBottom) ourTop.current = el.scrollTop;
+          setAway(!atBottom);
         }}
+        tabIndex={-1}
       >
         <div className="column">
           {!chat.messages.length && (
@@ -98,7 +199,7 @@ export function ChatView({ chat }: { chat: Chat }) {
                   <p>{chat.summary}</p>
                 </details>
               )}
-              <MessageView message={m} />
+              <MessageView message={m} expandReasoning={d.expandReasoning} />
             </div>
           ))}
           {!busy && last && (
@@ -109,18 +210,29 @@ export function ChatView({ chat }: { chat: Chat }) {
         </div>
       </div>
 
-      <div className="column">
+      <div className="column composer-wrap">
+        {away && here && (
+          <button className="button latest" onClick={jump}>
+            Jump to latest
+          </button>
+        )}
         <p className="status" role="status">
           {here ? busy.status : busy ? 'Another chat is still generating.' : note}
         </p>
         <Composer
-          vision={limits.vision}
+          images={attached}
+          canAttach={limits.vision}
+          problem={problem}
           busy={!!busy}
           generatingHere={here}
           disabled={!known}
-          onSend={(t, i) => {
+          onFiles={(f) => void addFiles(f)}
+          onRemoveImage={(i) => setImages(images.filter((_, j) => j !== i))}
+          onSend={(t) => {
             stick.current = true;
-            send(chat.id, t, i);
+            setAway(false);
+            send(chat.id, t, attached);
+            setImages([]);
           }}
           onStop={stop}
         />

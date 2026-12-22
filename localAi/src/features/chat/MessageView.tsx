@@ -1,6 +1,10 @@
-import { memo } from 'react';
+import { memo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
+import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import { copyText } from '../../lib/clipboard';
+import { prepareMath } from '../../lib/math';
 import type { Message } from '../../types';
 
 /** Some servers leave reasoning inline as <think>…</think>. */
@@ -9,7 +13,38 @@ function splitThinking(text: string) {
   return match ? { thinking: match[1], body: text.slice(match[0].length) } : { thinking: '', body: text };
 }
 
-export const MessageView = memo(function MessageView({ message: m }: { message: Message }) {
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const ref = useRef<HTMLPreElement>(null);
+  const [label, setLabel] = useState('Copy');
+  const lang = /language-([\w+-]+)/.exec((children as ReactElement<{ className?: string }>)?.props?.className ?? '')?.[1];
+  const copy = async () => {
+    const ok = await copyText((ref.current?.textContent ?? '').replace(/\n$/, ''));
+    setLabel(ok ? 'Copied' : 'Copy failed');
+    setTimeout(() => setLabel('Copy'), 1500);
+  };
+  return (
+    <div className="code">
+      <div className="code__bar">
+        <span>{lang ?? 'code'}</span>
+        <button className="code__copy" onClick={copy}>
+          {label}
+        </button>
+      </div>
+      <pre ref={ref}>{children}</pre>
+    </div>
+  );
+}
+
+const remarkPlugins = [remarkGfm, [remarkMath, { singleDollarTextMath: false }]] as never;
+const rehypePlugins = [[rehypeKatex, { throwOnError: false, strict: false }]] as never;
+
+export const MessageView = memo(function MessageView({
+  message: m,
+  expandReasoning,
+}: {
+  message: Message;
+  expandReasoning: boolean;
+}) {
   const inline = m.role === 'assistant' ? splitThinking(m.content) : { thinking: '', body: m.content };
   const thinking = (m.thinking ?? '') + inline.thinking;
 
@@ -18,7 +53,7 @@ export const MessageView = memo(function MessageView({ message: m }: { message: 
       {m.role === 'assistant' && <div className="message__who">{m.model}</div>}
       {m.images?.map((src, i) => <img key={i} className="message__image" src={src} alt={`Attachment ${i + 1}`} />)}
       {thinking.trim() && (
-        <details className="message__thinking">
+        <details className="message__thinking" open={expandReasoning}>
           <summary>Reasoning</summary>
           <pre>{thinking.trim()}</pre>
         </details>
@@ -45,8 +80,10 @@ export const MessageView = memo(function MessageView({ message: m }: { message: 
       ) : (
         <div className="message__body">
           <Markdown
-            remarkPlugins={[remarkGfm]}
+            remarkPlugins={remarkPlugins}
+            rehypePlugins={rehypePlugins}
             components={{
+              pre: CodeBlock,
               a: ({ href, children }) => (
                 <a href={href} target="_blank" rel="noreferrer noopener">
                   {children}
@@ -60,7 +97,7 @@ export const MessageView = memo(function MessageView({ message: m }: { message: 
               ),
             }}
           >
-            {inline.body}
+            {prepareMath(inline.body)}
           </Markdown>
         </div>
       )}

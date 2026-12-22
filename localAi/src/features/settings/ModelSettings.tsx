@@ -19,6 +19,7 @@ function ModelRow({ model }: { model: ModelInfo }) {
         <small>
           {limits.contextWindow.toLocaleString()} ctx ({limits.contextSource})
           {limits.vision && ' · images'}
+          {limits.reasoning && ' · reasoning'}
           {limits.tools && ' · tools'}
         </small>
       </summary>
@@ -44,9 +45,9 @@ function ModelRow({ model }: { model: ModelInfo }) {
             onChange={(e) => set({ maxOutput: num(e.target.value) })}
           />
         </label>
-        {(['vision', 'tools'] as const).map((key) => (
+        {(['vision', 'tools', 'reasoning'] as const).map((key) => (
           <label key={key}>
-            {key === 'vision' ? 'Image input' : 'Tool use'}
+            {key === 'vision' ? 'Image input' : key === 'tools' ? 'Tool use' : 'Reasoning controls'}
             <select value={o[key] ?? 'auto'} onChange={(e) => set({ [key]: e.target.value as Override })}>
               <option value="auto">Auto (detected: {cap(model[key])})</option>
               <option value="on">On</option>
@@ -78,17 +79,6 @@ export function ModelSettings() {
         <p className="muted">Fetch models to see them here.</p>
       ) : (
         <>
-          <label>
-            Default model for new chats
-            <select
-              value={settings.defaultModel}
-              onChange={(e) => updateSettings({ defaultModel: e.target.value })}
-            >
-              {settings.models.map((m) => (
-                <option key={m.id}>{m.id}</option>
-              ))}
-            </select>
-          </label>
           <p className="muted">
             Leave a field empty to use the default.
             {settings.detected !== 'ollama' &&

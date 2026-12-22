@@ -1,0 +1,24 @@
+# SearXNG settings for searching through Tor.
+use_default_settings: true
+
+server:
+  # The compose file passes SEARXNG_SECRET, which overrides this.
+  secret_key: "replace-me"
+  limiter: false        # the search proxy is the only client; turn on if you expose SearXNG directly
+  image_proxy: false
+
+search:
+  formats:
+    - html
+    - json              # the search proxy needs JSON
+
+outgoing:
+  # Tor is slow: allow more time than the defaults (2 s and 10 s).
+  request_timeout: 8.0
+  max_request_timeout: 20.0
+  # Send every engine request through Tor. socks5h makes Tor resolve the host names too.
+  proxies:
+    all://:
+      - socks5h://tor:9050
+  using_tor_proxy: true
+  extra_proxy_timeout: 10.0

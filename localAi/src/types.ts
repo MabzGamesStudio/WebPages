@@ -2,10 +2,13 @@ export type ProviderKind = 'ollama' | 'lmstudio' | 'llamacpp' | 'openai';
 export type Capability = boolean | null; // null = the server does not say
 export type Override = 'auto' | 'on' | 'off';
 
+export type Reasoning = 'default' | 'off' | 'low' | 'medium' | 'high';
+
 export interface ModelInfo {
   id: string;
   vision: Capability;
   tools: Capability;
+  reasoning: Capability;
   /** Context length the server will use by default, when it can be known. */
   defaultContext?: number;
   /** Largest context the model supports. */
@@ -18,6 +21,29 @@ export interface ModelOverride {
   maxOutput?: number;
   vision?: Override;
   tools?: Override;
+  reasoning?: Override;
+}
+
+/** Everything that can be given a default, for chats in general, a chat type, a model, or both. */
+export interface ChatDefaults {
+  model: string; // '' = first model
+  webSearch: boolean;
+  reasoning: Reasoning;
+  systemPrompt: string;
+  compressAt: number; // percent of usable context
+  keepRecent: number;
+  summaryTokens: number; // maximum length of a compression summary
+  unloadAfterReply: boolean; // Ollama only: free the model (and its cache) after each reply
+  fontSize: 'small' | 'medium' | 'large';
+  expandReasoning: boolean;
+}
+
+/** More specific rules win: all/all < type/all < all/model < type/model. */
+export interface Rule {
+  id: string;
+  chatType: 'all' | 'stored' | 'temporary';
+  model: string; // '*' = every model
+  values: Partial<ChatDefaults>;
 }
 
 export interface Settings {
@@ -26,12 +52,13 @@ export interface Settings {
   serverType: 'auto' | 'ollama' | 'openai';
   detected?: ProviderKind;
   models: ModelInfo[];
-  defaultModel: string;
   overrides: Record<string, ModelOverride>;
-  systemPrompt: string;
-  /** Compress when the prompt passes this percentage of the usable context. */
-  compressAt: number;
-  keepRecent: number;
+  rules: Rule[];
+  /** Model used to write summaries; empty = the chat's own model. */
+  compressionModel: string;
+  searchPrompt: string;
+  relayUrl: string;
+  relayToken: string;
   searchType: 'none' | 'proxy' | 'searxng';
   searchUrl: string;
   searchToken: string;
@@ -63,7 +90,8 @@ export interface Chat {
   title: string;
   temporary: boolean;
   model: string;
-  webSearch: boolean; // always starts off
+  webSearch: boolean;
+  reasoning: Reasoning;
   messages: Message[];
   summary?: string;
   /** Number of leading messages that are represented by `summary`. */

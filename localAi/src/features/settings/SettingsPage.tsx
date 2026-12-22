@@ -4,6 +4,7 @@ import { detect, fetchModels, normalizeUrl } from '../../lib/providers';
 import { webSearch } from '../../lib/search';
 import { getState, updateSettings, useStore } from '../../lib/store';
 import type { Settings } from '../../types';
+import { DefaultsPanel } from './DefaultsPanel';
 import { LogPanel } from './LogPanel';
 import { ModelSettings } from './ModelSettings';
 
@@ -49,12 +50,7 @@ export function SettingsPage() {
       updateSettings({ serverUrl: normalizeUrl(settings.serverUrl) });
       const kind = await detect(getState().settings);
       const models = await fetchModels(getState().settings, kind);
-      const current = getState().settings.defaultModel;
-      updateSettings({
-        detected: kind,
-        models,
-        defaultModel: models.some((m) => m.id === current) ? current : (models[0]?.id ?? ''),
-      });
+      updateSettings({ detected: kind, models });
       if (!models.length) throw new Error('The server has no chat models');
       return `Found ${models.length} model${models.length === 1 ? '' : 's'} on ${NAMES[kind]}.`;
     });
@@ -119,46 +115,29 @@ export function SettingsPage() {
 
         <ModelSettings />
 
+        <DefaultsPanel />
+
         <section className="card">
-          <h2>Chat behaviour</h2>
+          <h2>Compression model</h2>
           <label>
-            System prompt (optional)
-            <textarea
-              rows={3}
-              value={settings.systemPrompt}
-              onChange={(e) => updateSettings({ systemPrompt: e.target.value })}
-            />
+            Model that writes summaries
+            <select value={settings.compressionModel} onChange={(e) => updateSettings({ compressionModel: e.target.value })}>
+              <option value="">The chat's own model</option>
+              {settings.models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id}
+                </option>
+              ))}
+            </select>
+            <small>A small, fast model with a large context window works well here.</small>
           </label>
-          <div className="grid">
-            <label>
-              Compress at {settings.compressAt}% of usable context
-              <input
-                type="range"
-                min={40}
-                max={95}
-                step={5}
-                value={settings.compressAt}
-                onChange={(e) => updateSettings({ compressAt: Number(e.target.value) })}
-              />
-            </label>
-            <label>
-              Recent messages kept word for word
-              <input
-                type="number"
-                min={2}
-                max={40}
-                value={settings.keepRecent}
-                onChange={(e) => updateSettings({ keepRecent: Math.min(40, Math.max(2, Number(e.target.value) || 2)) })}
-              />
-            </label>
-          </div>
         </section>
 
         <section className="card">
           <h2>Web search tool</h2>
           <p className="muted">
-            Browsers cannot query search engines directly. Use the included proxy (<code>npm run search-proxy</code>)
-            or your own SearXNG server. Search stays off in each chat until you turn it on.
+            Browsers cannot query search engines directly. Use the included proxy (<code>npm run search-proxy</code>),
+            which can sit in front of SearXNG and Tor (see the README). Search stays off in each chat until you turn it on.
           </p>
           <div className="grid">
             <label>
@@ -172,7 +151,7 @@ export function SettingsPage() {
               >
                 <option value="none">Not set up</option>
                 <option value="proxy">Included search proxy</option>
-                <option value="searxng">SearXNG (JSON and CORS enabled)</option>
+                <option value="searxng">SearXNG directly (needs CORS headers)</option>
               </select>
             </label>
             {settings.searchType !== 'none' && (
@@ -219,7 +198,44 @@ export function SettingsPage() {
               </button>
             </div>
           )}
+          <label>
+            Instruction added to the system prompt when web search is on
+            <textarea
+              rows={4}
+              value={settings.searchPrompt}
+              onChange={(e) => updateSettings({ searchPrompt: e.target.value })}
+            />
+          </label>
           {banner(searchResult)}
+        </section>
+
+        <section className="card">
+          <h2>Background replies (relay)</h2>
+          <p className="muted">
+            Optional. When a phone locks or Safari suspends this page, the browser drops the connection and the reply
+            stops. The relay (<code>npm run relay</code>, see the README) keeps generating on your server, and this page
+            picks the reply up again when you come back. Leave empty to talk to the LLM server directly.
+          </p>
+          <div className="grid">
+            <label>
+              Relay URL
+              <input
+                type="url"
+                value={settings.relayUrl}
+                placeholder="http://192.168.1.50:8788"
+                onChange={(e) => updateSettings({ relayUrl: e.target.value })}
+              />
+            </label>
+            <label>
+              Relay token
+              <input
+                type="password"
+                autoComplete="off"
+                value={settings.relayToken}
+                onChange={(e) => updateSettings({ relayToken: e.target.value })}
+              />
+            </label>
+          </div>
         </section>
 
         <LogPanel />

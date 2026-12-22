@@ -1,4 +1,4 @@
-import type { ModelInfo, ProviderKind, Settings } from '../types';
+import type { ModelInfo, ProviderKind, Reasoning, Settings } from '../types';
 import { log } from './log';
 import { HttpError, readLines, request } from './net';
 
@@ -72,7 +72,7 @@ const positive = (n: unknown): number | undefined =>
   typeof n === 'number' && n > 0 ? n : undefined;
 
 async function ollamaModel(s: Settings, id: string): Promise<ModelInfo | null> {
-  const info: ModelInfo = { id, vision: null, tools: null };
+  const info: ModelInfo = { id, vision: null, tools: null, reasoning: null };
   try {
     const res = await request(`${normalizeUrl(s.serverUrl)}/api/show`, post(s, { model: id }), {
       label: `Model details: ${id}`,
@@ -84,6 +84,7 @@ async function ollamaModel(s: Settings, id: string): Promise<ModelInfo | null> {
       if (!data.capabilities.includes('completion')) return null;
       info.vision = data.capabilities.includes('vision');
       info.tools = data.capabilities.includes('tools');
+      info.reasoning = data.capabilities.includes('thinking');
     }
     const key = Object.keys(data.model_info ?? {}).find((k) => k.endsWith('.context_length'));
     if (key) info.maxContext = positive(data.model_info[key]);
@@ -124,6 +125,7 @@ export async function fetchModels(s: Settings, kind: ProviderKind): Promise<Mode
         id: m.key,
         vision: m.capabilities?.vision ?? null,
         tools: m.capabilities?.trained_for_tool_use ?? null,
+        reasoning: m.capabilities ? !!m.capabilities.reasoning : null,
         maxContext: positive(m.max_context_length),
         defaultContext: positive(m.loaded_instances?.[0]?.config?.context_length),
       }));
@@ -135,6 +137,7 @@ export async function fetchModels(s: Settings, kind: ProviderKind): Promise<Mode
     id: m.id,
     vision: props?.modalities?.vision ?? null,
     tools: props?.chat_template_caps?.supports_tools ?? null,
+    reasoning: null,
     defaultContext: positive(props?.default_generation_settings?.n_ctx),
     maxContext: positive(m.context_length ?? m.max_model_len ?? m.meta?.n_ctx_train),
     defaultMaxOutput: positive(props?.default_generation_settings?.params?.n_predict),
@@ -159,6 +162,10 @@ export interface ChatRequest {
   tools?: unknown[];
   contextWindow?: number; // only set when the user overrode it
   maxOutput?: number; // only set when the user overrode it
+  /** Only send for models that can reason; some servers reject it otherwise. */
+  reasoning?: Reasoning;
+  /** Ollama only: seconds to keep the model loaded afterwards (0 = unload now). */
+  keepAlive?: number;
   signal?: AbortSignal;
   onText?: (delta: string) => void;
   onThinking?: (delta: string) => void;
@@ -169,6 +176,63 @@ export interface ChatResult {
   toolCalls: ToolCall[];
   truncated: boolean;
   promptTokens?: number;
+}
+
+const RELAY_DONE = '{"relay_done":true}';
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Sends the request through the relay, which keeps generating if this page is suspended
+ * (for example Safari in the background). If the connection drops, or the page comes back to
+ * the foreground, it reconnects and continues from the last line received.
+ */
+async function* relayLines(s: Settings, path: string, body: unknown, signal: AbortSignal | undefined, label: string) {
+  const relay = s.relayUrl.trim().replace(/\/+$/, '');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (s.relayToken) headers.Authorization = `Bearer ${s.relayToken}`;
+  if (s.apiKey) headers['X-Upstream-Key'] = s.apiKey;
+  let jobId = '';
+  let received = 0;
+  let failures = 0;
+  try {
+    for (;;) {
+      const attempt = new AbortController();
+      const onUser = () => attempt.abort();
+      const onVisible = () => {
+        // Connections often die silently while suspended. Replace this one.
+        if (document.visibilityState === 'visible' && jobId) attempt.abort();
+      };
+      signal?.addEventListener('abort', onUser);
+      document.addEventListener('visibilitychange', onVisible);
+      try {
+        const res = jobId
+          ? await request(`${relay}/jobs/${jobId}?from=${received}`, { headers, signal: attempt.signal }, { label: 'Resume reply', quiet: true, timeoutMs: 20000 })
+          : await request(`${relay}/jobs`, { method: 'POST', headers, body: JSON.stringify({ path, body }), signal: attempt.signal }, { label, privateBody: true });
+        jobId ||= res.headers.get('X-Job-Id') ?? '';
+        if (!jobId) throw new Error('The relay did not return a job id. Is the relay URL correct?');
+        for await (const line of readLines(res)) {
+          if (line === RELAY_DONE) return;
+          received++;
+          failures = 0;
+          yield line;
+        }
+        throw new Error('Relay stream ended before the reply was complete');
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        if (!jobId || (e as { status?: number }).status === 404 || ++failures > 15) throw e;
+        log('warn', 'Lost the connection to the relay; resuming the reply', e instanceof Error ? e.message : String(e));
+        while (document.visibilityState === 'hidden') await sleep(500);
+        await sleep(Math.min(5000, 500 * failures));
+      } finally {
+        signal?.removeEventListener('abort', onUser);
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    }
+  } finally {
+    // Frees the job, and stops the model if the user pressed Stop.
+    if (jobId)
+      fetch(`${relay}/jobs/${jobId}`, { method: 'DELETE', headers, keepalive: true }).catch(() => {});
+  }
 }
 
 export const newId = () =>
@@ -183,6 +247,13 @@ function parseArgs(raw: unknown): Record<string, unknown> {
     log('warn', 'The model sent tool arguments that are not valid JSON');
     return {};
   }
+}
+
+function ollamaThink(model: string, r?: Reasoning): boolean | string | undefined {
+  if (!r || r === 'default') return undefined;
+  // gpt-oss only understands levels and cannot be switched off.
+  if (/^gpt-oss/i.test(model)) return r === 'off' ? 'low' : r;
+  return r !== 'off';
 }
 
 function toOllama(m: WireMessage) {
@@ -236,6 +307,8 @@ export async function streamChat(s: Settings, req: ChatRequest): Promise<ChatRes
         stream: true,
         tools: req.tools,
         options: { num_ctx: req.contextWindow, num_predict: req.maxOutput },
+        think: ollamaThink(req.model, req.reasoning),
+        keep_alive: req.keepAlive,
       }
     : {
         model: req.model,
@@ -244,13 +317,20 @@ export async function streamChat(s: Settings, req: ChatRequest): Promise<ChatRes
         stream_options: { include_usage: true },
         tools: req.tools,
         max_tokens: req.maxOutput,
+        ...(req.reasoning && req.reasoning !== 'default'
+          ? {
+              reasoning_effort: req.reasoning === 'off' ? 'none' : req.reasoning,
+              chat_template_kwargs: { enable_thinking: req.reasoning !== 'off' },
+            }
+          : {}),
       };
 
-  const url = base + (ollama ? '/api/chat' : '/v1/chat/completions');
-  const res = await request(url, post(s, body, req.signal), {
-    label: `Chat (${req.model}, ${req.messages.length} messages${req.tools ? ', tools on' : ''})`,
-    privateBody: true,
-  });
+  const path = ollama ? '/api/chat' : '/v1/chat/completions';
+  const url = base + path;
+  const label = `Chat (${req.model}, ${req.messages.length} messages${req.tools ? ', tools on' : ''}${s.relayUrl ? ', via relay' : ''})`;
+  const lines = s.relayUrl.trim()
+    ? relayLines(s, path, body, req.signal, label)
+    : readLines(await request(url, post(s, body, req.signal), { label, privateBody: true }));
 
   const text = (d: string) => {
     out.content += d;
@@ -259,7 +339,7 @@ export async function streamChat(s: Settings, req: ChatRequest): Promise<ChatRes
   const partial: { id: string; name: string; args: string }[] = [];
   let finished = false;
 
-  for await (let line of readLines(res)) {
+  for await (let line of lines) {
     if (!ollama) {
       if (!line.startsWith('data:')) {
         if (!line.startsWith('{')) continue; // SSE comments and event names

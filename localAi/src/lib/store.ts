@@ -3,6 +3,7 @@ import type { Chat, Settings } from '../types';
 import * as db from './db';
 import { log } from './log';
 import { newId } from './providers';
+import { resolveDefaults } from './defaults';
 
 const SETTINGS_KEY = 'localai.settings';
 
@@ -11,11 +12,13 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   serverType: 'auto',
   models: [],
-  defaultModel: '',
   overrides: {},
-  systemPrompt: '',
-  compressAt: 75,
-  keepRecent: 6,
+  rules: [],
+  compressionModel: '',
+  searchPrompt:
+    'Use the web_search tool whenever the answer depends on real-world facts: current events, news, prices, versions, dates, people, products, places, statistics, or anything you are not certain about. Do not answer such questions from memory. Search first, then answer from the results and cite the URLs you used. You can skip searching for chit-chat, maths, writing and coding tasks that need no outside facts.',
+  relayUrl: '',
+  relayToken: '',
   searchType: 'none',
   searchUrl: '',
   searchToken: '',
@@ -23,7 +26,15 @@ export const DEFAULT_SETTINGS: Settings = {
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+    const merged: Settings = { ...DEFAULT_SETTINGS, ...saved };
+    // Settings from the first version kept these three at the top level.
+    const old: Record<string, unknown> = {};
+    for (const k of ['systemPrompt', 'compressAt', 'keepRecent', 'defaultModel'])
+      if (saved[k] !== undefined && saved[k] !== '') old[k === 'defaultModel' ? 'model' : k] = saved[k];
+    if (Object.keys(old).length && !saved.rules)
+      merged.rules = [{ id: 'all:*', chatType: 'all', model: '*', values: old }];
+    return merged;
   } catch (e) {
     log('warn', 'Saved settings could not be read; using defaults', e);
     return DEFAULT_SETTINGS;
@@ -71,7 +82,7 @@ const storageFailed = () =>
 
 export async function initStore() {
   try {
-    const stored = await db.loadChats();
+    const stored = (await db.loadChats()).map((c) => ({ ...c, reasoning: c.reasoning ?? 'default' }));
     const ids = new Set(state.chats.map((c) => c.id));
     setState({ chats: [...state.chats, ...stored.filter((c) => !ids.has(c.id))], loaded: true });
   } catch {
@@ -83,12 +94,16 @@ export async function initStore() {
 export function createChat(temporary: boolean): Chat {
   const { settings } = state;
   const now = Date.now();
+  const wanted = resolveDefaults(settings, temporary, '').model;
+  const model = settings.models.some((m) => m.id === wanted) ? wanted : (settings.models[0]?.id ?? '');
+  const d = resolveDefaults(settings, temporary, model);
   const chat: Chat = {
     id: newId(),
     title: temporary ? 'Temporary chat' : 'New chat',
     temporary,
-    model: settings.defaultModel || settings.models[0]?.id || '',
-    webSearch: false,
+    model,
+    webSearch: d.webSearch,
+    reasoning: d.reasoning,
     messages: [],
     summarized: 0,
     createdAt: now,

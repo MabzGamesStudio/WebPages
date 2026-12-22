@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { captureGlobalErrors } from './lib/log';
 import { initStore } from './lib/store';
+import 'katex/dist/katex.min.css';
 import './styles/main.scss';
 
 captureGlobalErrors();

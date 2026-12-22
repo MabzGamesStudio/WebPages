@@ -33,24 +33,97 @@ Anyone who can reach an exposed LLM server can use it. Keep it on a trusted netw
 
 ## Web search
 
-Run on any machine your browser can reach:
+Browsers cannot query search engines directly, so the app talks to a small search proxy
+(`server/search-proxy.mjs`) that adds the CORS headers. Quickest start, no Tor:
 
 ```sh
 HOST=0.0.0.0 ALLOWED_ORIGIN=https://your-site.example PROXY_TOKEN=pick-something npm run search-proxy
 ```
 
-Then in Settings choose "Included search proxy". Turn **Web search** on in a chat.
-The toggle appears only for models that support tools.
+Then in Settings choose "Included search proxy". Turn **Web search** on in a chat (the
+dropdown at the top); it appears only for models that support tools. The text that tells
+the model when to search is editable under Web search in Settings.
+
+### Search through Tor
+
+`searxng/` holds a ready setup: Tor, then SearXNG, then the search proxy.
+
+```sh
+cd searxng
+SECRET=$(openssl rand -hex 32) PROXY_TOKEN=pick-something \
+  ALLOWED_ORIGIN=https://your-site.example docker compose up -d --build
+```
+
+In Settings choose "Included search proxy" and enter `http://<that machine>:8787` and the token.
+
+What matters in SearXNG's `settings.yml` (already set in `searxng/settings.yml`):
+
+```yaml
+search:
+  formats: [html, json]          # json is required
+outgoing:
+  proxies:
+    all://:
+      - socks5h://tor:9050       # socks5h, so Tor resolves names. Use 127.0.0.1:9050 if Tor runs on the host.
+  using_tor_proxy: true
+  extra_proxy_timeout: 10.0      # Tor adds latency
+  request_timeout: 8.0           # defaults are 2 s and 10 s, too short for Tor
+  max_request_timeout: 20.0
+```
+
+Without Docker: install Tor (`apt install tor`, it listens on `127.0.0.1:9050`), put the YAML above in
+SearXNG's settings with that address, and run `SEARXNG_URL=http://127.0.0.1:8080 npm run search-proxy`.
+
+Notes: some engines show CAPTCHAs to Tor exit nodes, so enable several engines and check SearXNG's
+preferences page to see which ones return results. Tor hides your IP from the search engines, not
+your queries from the proxy or SearXNG, and it does not hide that you use Tor from your network.
+The Tor and SearXNG containers publish no ports; only the proxy does, protected by the token.
+
+## Replies that survive a locked phone (relay)
+
+A web page cannot keep a network stream alive once Safari suspends it. Keeping the screen on
+(this app asks for that while replying, where the browser allows) only helps while the page is
+visible. The reliable fix is server side:
+
+```sh
+UPSTREAM_URL=http://127.0.0.1:11434 RELAY_TOKEN=pick-something HOST=0.0.0.0 \
+  ALLOWED_ORIGIN=https://your-site.example npm run relay
+```
+
+In Settings, under "Background replies", enter the relay URL and token. The relay forwards chat requests
+to the LLM server, keeps generating if the page goes away, and the page reconnects and continues
+from the last line it received when you return. It keeps replies in memory only, deletes a job as soon as the page
+has received it, never logs message text, and only forwards to the one server in `UPSTREAM_URL`.
+Limits: it resumes a page that was suspended and woken. If iOS discards the page and it reloads, the
+partial reply that had arrived is kept but the stream is not re-attached.
+
+## Temporary chats and server logs
+
+The app never stores temporary chats, but your LLM server is separate:
+
+- Ollama keeps no chat history through its API. Its server log records each request line, not message text
+  (the docs do not say what `OLLAMA_DEBUG` adds, so leave it unset). Check your own logs by sending a
+  made-up word in a temporary chat and searching the log for it (macOS `~/.ollama/logs/server.log`,
+  Linux `journalctl -u ollama`, Docker `docker logs`).
+- Anything in front of Ollama (nginx, Caddy, a tunnel) can log bodies or URLs; check its config too.
+- Set "Unload model after each reply" for temporary chats in Settings, Defaults. That sends
+  `keep_alive: 0`, so Ollama frees the model and its cache right away instead of after 5 minutes.
+- LM Studio has its own logging in the app's developer tab; turn it off or clear it. llama.cpp: avoid its verbose and
+  log-file options, and check what it prints.
 
 ## How it behaves
 
 - **Stored chats** live in this browser's IndexedDB. They do not sync between devices.
 - **Temporary chats** are kept in memory only. (Your LLM server may still keep its own logs.)
 - **Compression**: before a message is sent, if the estimated prompt is over the threshold
-  (default 75% of context minus room for the reply), older messages are summarised by the
-  same model. You still see the originals. Token counts are estimates.
+  (default 75% of context minus room for the reply), older messages are summarised. You still see the originals.
+  Summaries are capped (default 300 tokens), reasoning is switched off while summarising, you can pick a separate
+  model to write them, and if the model fails the app trims instead of stopping. Token counts are estimates.
 - **Defaults**: with no override, no context or output limit is sent, so the server's own
   defaults apply.
+- **Defaults**: Settings, Defaults lets you set web search, reasoning, system prompt, compression and display
+  per chat type (stored/temporary), per model, or both. The most specific match wins.
+- **Sending**: Enter adds a new line; use the Send button or Ctrl/Cmd+Enter.
 - Settings, including any API key, are saved unencrypted in this browser's localStorage.
 
 ## Layout
@@ -60,7 +133,9 @@ src/features/chat       chat screen
 src/features/settings   settings, model overrides, log
 src/lib                 server APIs, storage, compression, tools
 src/styles              SCSS
-server/search-proxy.mjs optional web-search proxy
+server/search-proxy.mjs web-search proxy
+server/relay.mjs        optional reply relay
+searxng/                Tor + SearXNG + proxy, docker compose
 ```
 
 Add image or voice generation as new folders under `src/features`.

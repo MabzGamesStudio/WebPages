@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { copyText } from '../../lib/clipboard';
 import { clearLogs, useLogs } from '../../lib/log';
 
 export function LogPanel() {
@@ -21,12 +22,7 @@ export function LogPanel() {
         <span className="spacer" />
         <button
           className="button"
-          onClick={() =>
-            navigator.clipboard
-              ?.writeText(asText())
-              .then(() => setCopied('Copied'))
-              .catch(() => setCopied('Copy failed'))
-          }
+          onClick={async () => setCopied((await copyText(asText())) ? 'Copied' : 'Copy failed')}
         >
           {copied || 'Copy'}
         </button>

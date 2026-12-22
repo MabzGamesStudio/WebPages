@@ -1,60 +1,37 @@
-import { useRef, useState } from 'react';
-import { log } from '../../lib/log';
-
-const MAX_IMAGES = 4;
-const MAX_SIDE = 1536;
-
-/** Downscales and re-encodes to JPEG, which every vision server accepts. */
-async function toDataUrl(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#fff'; // JPEG has no transparency
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL('image/jpeg', 0.85);
-}
+import { useLayoutEffect, useRef, useState } from 'react';
 
 interface Props {
-  vision: boolean;
+  images: string[];
+  canAttach: boolean;
+  problem: string;
   busy: boolean;
   generatingHere: boolean;
   disabled: boolean;
-  onSend: (text: string, images: string[]) => void;
+  onSend: (text: string) => void;
   onStop: () => void;
+  onFiles: (files: Iterable<File>) => void;
+  onRemoveImage: (index: number) => void;
 }
 
-export function Composer({ vision, busy, generatingHere, disabled, onSend, onStop }: Props) {
+export function Composer({ images, canAttach, problem, busy, generatingHere, disabled, onSend, onStop, onFiles, onRemoveImage }: Props) {
   const [text, setText] = useState('');
-  const [images, setImages] = useState<string[]>([]);
-  const [problem, setProblem] = useState('');
-  const picker = useRef<HTMLInputElement>(null);
-  const attached = vision ? images : [];
-  const canSend = !busy && !disabled && (text.trim() !== '' || attached.length > 0);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const canSend = !busy && !disabled && (text.trim() !== '' || images.length > 0);
 
-  const add = async (files: Iterable<File>) => {
-    if (!vision) return;
-    setProblem('');
-    for (const file of Array.from(files).filter((f) => f.type.startsWith('image/'))) {
-      try {
-        const url = await toDataUrl(file);
-        setImages((list) => (list.length < MAX_IMAGES ? [...list, url] : list));
-      } catch (e) {
-        log('error', `Could not read image ${file.name}`, e);
-        setProblem(`Could not read ${file.name}. Try a JPEG or PNG.`);
-      }
-    }
-  };
+  // Grows with the text, up to half the window height, then scrolls.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    const max = Math.floor(window.innerHeight / 2);
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+  }, [text]);
 
   const submit = () => {
     if (!canSend) return;
-    onSend(text.trim(), attached);
+    onSend(text.trim());
     setText('');
-    setImages([]);
   };
 
   return (
@@ -63,52 +40,37 @@ export function Composer({ vision, busy, generatingHere, disabled, onSend, onSto
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        void add(e.dataTransfer.files);
+        onFiles(e.dataTransfer.files);
       }}
     >
       {problem && <p className="message__error">{problem}</p>}
-      {attached.length > 0 && (
+      {images.length > 0 && (
         <div className="composer__thumbs">
-          {attached.map((src, i) => (
-            <button key={i} onClick={() => setImages(images.filter((_, j) => j !== i))} title="Remove image">
+          {images.map((src, i) => (
+            <button key={i} onClick={() => onRemoveImage(i)} title="Remove image">
               <img src={src} alt={`Attachment ${i + 1}, click to remove`} />
             </button>
           ))}
         </div>
       )}
       <textarea
+        ref={field}
         value={text}
-        rows={Math.min(8, Math.max(2, text.split('\n').length))}
-        placeholder="Message your model (Shift+Enter for a new line)"
+        placeholder="Message your model. Enter adds a new line; use Send (or Ctrl/Cmd+Enter) to send."
         aria-label="Message"
         onChange={(e) => setText(e.target.value)}
-        onPaste={(e) => void add(e.clipboardData.files)}
+        onPaste={(e) => {
+          if (canAttach && e.clipboardData.files.length) onFiles(e.clipboardData.files);
+        }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          // Enter is a normal new line. Only Ctrl/Cmd+Enter sends.
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
             e.preventDefault();
             submit();
           }
         }}
       />
       <div className="composer__actions">
-        {vision && (
-          <>
-            <button className="button" onClick={() => picker.current?.click()}>
-              Add image
-            </button>
-            <input
-              ref={picker}
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              onChange={(e) => {
-                void add(e.target.files ?? []);
-                e.target.value = '';
-              }}
-            />
-          </>
-        )}
         <span className="spacer" />
         {generatingHere ? (
           <button className="button button--danger" onClick={onStop}>
