@@ -27,7 +27,7 @@ input.bad, textarea.bad { border-color: #dc2626; background: #fef2f2; }
   .docname { width: 110px; font-weight: 600; }
   .zoom { width: 62px; }
   .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: $line; }
-  .field { flex-direction: row; align-items: center; gap: 6px; input { width: 60px; } }
+  .field { flex-direction: row; align-items: center; gap: 6px; input { width: 60px; } .caption { white-space: nowrap; gap: 4px; } }
   .popover {
     position: absolute; z-index: 30; top: 100%; left: 8px; width: 240px; display: flex; flex-direction: column; gap: 8px; padding: 12px;
     background: $panel; border: 1px solid $line; border-radius: 10px; box-shadow: 0 12px 32px rgba($ink, .18);
@@ -50,6 +50,7 @@ aside { grid-area: side; display: flex; flex-direction: column; min-height: 0; b
 .tabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid $line; button { flex: 1; } }
 .inspector, .layers { flex: 1; overflow-y: auto; padding: 8px; }
 
+.linked { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 8px; background: $accent-soft; border-radius: 6px; }
 .heading { margin: 4px 0 8px; font-weight: 700; font-size: 13px; }
 .note { grid-column: 1 / -1; margin: 0; color: $muted; }
 .section {
@@ -62,12 +63,22 @@ aside { grid-area: side; display: flex; flex-direction: column; min-height: 0; b
 }
 .field {
   display: flex; flex-direction: column; gap: 2px;
-  > span { color: $muted; font-size: 11px; i { font-style: normal; margin-left: 3px; } }
   input, select, textarea { width: 100%; font-variant-numeric: tabular-nums; }
   textarea { resize: vertical; }
 }
-.check { display: flex; gap: 6px; align-items: center; input { margin: 0; } }
-.color { display: flex; gap: 6px; input[type='color'] { width: 36px; height: 27px; padding: 2px; flex: none; } input:last-child { flex: 1; width: 100%; font-family: ui-monospace, monospace; } }
+.caption {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px; color: $muted; font-size: 11px;
+  > span { flex: 1; min-width: 0; i { font-style: normal; margin-left: 3px; } }
+  .scrub { cursor: ew-resize; user-select: none; -webkit-user-select: none; touch-action: none; &:hover { color: $accent; } }
+}
+.lock {
+  flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border-color: transparent; background: transparent; color: #a8b3c4;
+  svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+  &.on { color: #b45309; background: #fef3c7; border-color: #f59e0b; }
+}
+input:disabled, select:disabled, textarea:disabled { background: #f1f5f9; color: $muted; }
+.check { display: flex; gap: 6px; align-items: center; label { flex: 1; display: flex; gap: 6px; align-items: center; } input { margin: 0; } }
+.color { display: flex; gap: 6px; align-items: center; input[type='color'] { width: 36px; height: 27px; padding: 2px; flex: none; } input:not([type='color']) { flex: 1; width: 100%; font-family: ui-monospace, monospace; } }
 .ramp { height: 14px; border-radius: 4px; border: 1px solid $line; }
 .stop { display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; align-items: end; .color { grid-column: 1 / -1; } }
 .layer-paint { border: 1px solid $line; border-radius: 8px; padding: 6px; header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } }
@@ -112,4 +123,6 @@ aside { grid-area: side; display: flex; flex-direction: column; min-height: 0; b
   main:has(+ aside.open) .panel-toggle { position: fixed; bottom: calc(55dvh + 8px); }
   .statusbar { flex-wrap: wrap; gap: 4px 10px; form { width: 100%; input { flex: 1; width: 0; } } }
   input, select, textarea { font-size: 16px; }
+  .lock { width: 30px; height: 26px; svg { width: 15px; height: 15px; } }
+  .caption .scrub { padding: 5px 0; }
 }

@@ -3,14 +3,16 @@ import { v, rad, Vec } from '../geom/vec';
 import { unionBox, Box } from '../geom/segment';
 import { Matrix, translation, rotation, scaling, mirror } from '../geom/matrix';
 import type { Shape } from '../model/types';
-import { shapeBox, transformShape, scaledStroke, uid } from '../model/shapes';
+import { shapeBox, transformShape, scaledStroke, toPaths, createShape } from '../model/shapes';
+import { cloneShapes } from '../model/fills';
+import { booleanOp, BooleanKind } from '../geom/boolean';
+import { offsetPaths, OffsetJoin } from '../geom/offset';
 import { explode, join } from '../model/ops';
 import * as store from '../model/store';
 
 let clipboard: Shape[] = [];
 const editable = () => store.selected().filter((s) => !s.locked);
 const ids = () => editable().map((s) => s.id);
-const copyOf = (s: Shape, m: Matrix): Shape => ({ ...transformShape(structuredClone(s), m), id: uid() });
 
 export const selectionBox = (shapes = store.selected()) => unionBox(shapes.map(shapeBox).filter((b): b is Box => !!b));
 export const boxCenter = (b: Box) => v((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
@@ -19,7 +21,7 @@ export function transform(m: Matrix, asCopy = false, scaleStroke = false) {
   const list = editable();
   if (!list.length) return;
   const run = (s: Shape) => (scaleStroke ? scaledStroke(transformShape(s, m), m) : transformShape(s, m));
-  if (asCopy) store.addShapes(list.map((s) => ({ ...run(s), id: uid() })));
+  if (asCopy) store.addShapes(cloneShapes(list, run));
   else store.updateShapes(ids(), run);
 }
 
@@ -37,11 +39,11 @@ export function remove() {
 export const copy = () => { clipboard = structuredClone(store.selected()); };
 export const cut = () => { copy(); remove(); };
 export const paste = (offset = store.get().settings.gridSize) => {
-  if (clipboard.length) store.addShapes(clipboard.map((s) => copyOf(s, translation(offset, offset))));
+  if (clipboard.length) store.addShapes(cloneShapes(clipboard, (s) => transformShape(s, translation(offset, offset))));
 };
 export const duplicate = () => {
   const g = store.get().settings.gridSize;
-  if (store.selected().length) store.addShapes(store.selected().map((s) => copyOf(s, translation(g, g))));
+  if (store.selected().length) store.addShapes(cloneShapes(store.selected(), (s) => transformShape(s, translation(g, g))));
 };
 export const selectAll = () => store.set({ selection: store.get().doc.shapes.filter((s) => s.visible && !s.locked).map((s) => s.id) });
 
@@ -97,4 +99,55 @@ export function explodeSelected() {
   const list = editable().filter((s) => s.type !== 'text');
   if (!list.length) return;
   store.replaceShapes(list.map((s) => s.id), list.flatMap(explode));
+}
+
+const isClosed = (s: Shape) => s.type !== 'text' && s.type !== 'xline' && toPaths(s).length > 0 && toPaths(s).every((p) => p.closed);
+
+/** Combine closed shapes. Subtract takes everything away from the lowest one in the stack. */
+export function boolean(kind: BooleanKind) {
+  const list = editable();
+  const usable = list.filter(isClosed);
+  if (usable.length < 2 || usable.length !== list.length) return store.notify('Select two or more closed shapes (join open curves first; outline text first).');
+  const paths = booleanOp(usable.map(toPaths), kind);
+  if (!paths.length) return store.notify('That leaves nothing, so the shapes were kept.');
+  const base = usable[0];
+  const made = createShape({ type: 'path', paths }, { fills: base.fills, stroke: base.stroke, construction: base.construction });
+  made.name = kind[0].toUpperCase() + kind.slice(1);
+  made.opacity = base.opacity;
+  if (store.replaceShapes(usable.map((s) => s.id), [made])) store.notify(`${made.name} done.`);
+}
+
+function offsetOne(s: Shape, d: number, join: OffsetJoin): Shape | null {
+  const keep = { fills: s.type === 'line' || s.type === 'arc' ? [] : s.fills, stroke: s.stroke, construction: s.construction };
+  // Keep the exact parametric type wherever the offset is still that type.
+  if (s.type === 'circle') return s.r + d > 0 ? createShape({ type: 'circle', c: s.c, r: s.r + d }, keep) : null;
+  if (s.type === 'arc') return s.r + d > 0 ? createShape({ type: 'arc', c: s.c, r: s.r + d, start: s.start, sweep: s.sweep }, keep) : null;
+  if (s.type === 'line') {
+    const l = Math.hypot(s.p2.x - s.p1.x, s.p2.y - s.p1.y);
+    if (!l) return null;
+    const n = v((-(s.p2.y - s.p1.y) / l) * d, ((s.p2.x - s.p1.x) / l) * d);
+    return createShape({ type: 'line', p1: v(s.p1.x + n.x, s.p1.y + n.y), p2: v(s.p2.x + n.x, s.p2.y + n.y) }, keep);
+  }
+  if (s.type === 'xline') {
+    const a = rad(s.angle);
+    return createShape({ type: 'xline', p: v(s.p.x - Math.sin(a) * d, s.p.y + Math.cos(a) * d), angle: s.angle }, keep);
+  }
+  if (s.type === 'rect' && (join === 'miter' || s.radius > 0) && s.w + 2 * d > 0 && s.h + 2 * d > 0) {
+    return createShape({ type: 'rect', c: s.c, w: s.w + 2 * d, h: s.h + 2 * d, radius: s.radius > 0 ? Math.max(0, s.radius + d) : 0, rotation: s.rotation }, keep);
+  }
+  if (s.type === 'text') return null;
+  const paths = offsetPaths(toPaths(s), d, join);
+  return paths.length ? createShape({ type: 'path', paths }, keep) : null;
+}
+
+/** Add offset copies of the selection. */
+export function offset(distance: number, join: OffsetJoin) {
+  const made = store.selected().map((s) => {
+    const out = offsetOne(s, distance, join);
+    if (out) { out.name = `Offset ${s.name}`; out.opacity = s.opacity; }
+    return out;
+  }).filter((s): s is Shape => !!s);
+  if (!made.length) return store.notify('Nothing to offset: the distance collapses the shape, or it is text.');
+  store.addShapes(made);
+  store.notify('Offset copy added.');
 }

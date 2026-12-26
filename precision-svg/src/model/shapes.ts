@@ -176,8 +176,8 @@ export function measure(s: Shape): Measure {
 }
 
 const asPath = (s: Shape, paths: SubPath[]): Shape => {
-  const { id, name, visible, locked, construction, opacity, fills, stroke } = s;
-  return { id, name, visible, locked, construction, opacity, fills, stroke, type: 'path', paths };
+  const { id, name, visible, locked, construction, opacity, fills, stroke, fieldLocks } = s;
+  return { id, name, visible, locked, construction, opacity, fills, stroke, fieldLocks, type: 'path', paths };
 };
 
 export const mapPaths = (paths: SubPath[], m: Matrix): SubPath[] =>

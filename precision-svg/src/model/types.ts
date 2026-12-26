@@ -30,6 +30,17 @@ export interface Base {
   opacity: number;
   fills: Paint[];
   stroke: Stroke;
+  /** Panel values that no edit may change. */
+  fieldLocks?: string[];
+}
+
+/** Ties a filled region to the objects that bound it, so it can be recomputed. */
+export interface FillLink {
+  ids: string[];
+  /** Whether the region lies inside each closed boundary object. */
+  inside: Record<string, boolean>;
+  area: number;
+  centre: Vec;
 }
 
 export type FunctionMode = 'cartesian' | 'polar' | 'parametric';
@@ -43,7 +54,7 @@ export type Geometry =
   | { type: 'ellipse'; c: Vec; rx: number; ry: number; rotation: number }
   | { type: 'rect'; c: Vec; w: number; h: number; radius: number; rotation: number }
   | { type: 'polygon'; c: Vec; r: number; sides: number; rotation: number; star: boolean; inner: number; corner: number }
-  | { type: 'path'; paths: SubPath[] }
+  | { type: 'path'; paths: SubPath[]; link?: FillLink }
   | {
       type: 'function'; mode: FunctionMode; exprX: string; exprY: string; t0: number; t1: number;
       origin: Vec; scale: number; samples: number; closed: boolean;
@@ -57,4 +68,4 @@ export type Shape = Base & Geometry;
 export type ShapeType = Shape['type'];
 
 export interface Artboard { width: number; height: number; background: string; transparent: boolean }
-export interface Doc { artboard: Artboard; shapes: Shape[] }
+export interface Doc { artboard: Artboard; shapes: Shape[]; locks?: string[] }

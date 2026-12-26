@@ -6,6 +6,7 @@ import { chain } from '../geom/region';
 import { translation, rotation as rotationM } from '../geom/matrix';
 import type { Shape } from './types';
 import { toPaths, uid, transformShape, TYPE_NAMES } from './shapes';
+import { cloneShapes } from './fills';
 
 const pathFrom = (src: Shape, paths: SubPath[]): Shape => ({
   id: uid(), name: TYPE_NAMES.path, visible: true, locked: false, construction: src.construction,
@@ -85,17 +86,10 @@ export function fillet(a: Shape, pa: Vec, b: Shape, pb: Vec, radius: number): Sh
 }
 
 export function linearArray(shapes: Shape[], count: number, dx: number, dy: number): Shape[] {
-  const out: Shape[] = [];
-  for (let i = 1; i < count; i++)
-    for (const s of shapes) out.push({ ...transformShape(s, translation(dx * i, dy * i)), id: uid() });
-  return out;
+  return Array.from({ length: count - 1 }, (_, i) => cloneShapes(shapes, (s) => transformShape(s, translation(dx * (i + 1), dy * (i + 1))))).flat();
 }
 
 export function polarArray(shapes: Shape[], count: number, center: Vec, total: number): Shape[] {
-  const out: Shape[] = [];
   const step = ((total * Math.PI) / 180) / (Math.abs(total) >= 360 ? count : Math.max(1, count - 1));
-  for (let i = 1; i < count; i++)
-    for (const s of shapes) out.push({ ...transformShape(s, rotationM(step * i, center)), id: uid() });
-  return out;
+  return Array.from({ length: count - 1 }, (_, i) => cloneShapes(shapes, (s) => transformShape(s, rotationM(step * (i + 1), center)))).flat();
 }
-

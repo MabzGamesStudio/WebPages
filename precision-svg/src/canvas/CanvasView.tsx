@@ -1,14 +1,14 @@
 import { useEffect, useRef } from 'react';
-import { Vec, v, sub, dist, mid, deg, angleOf, add, rad, polar } from '../geom/vec';
+import { Vec, v, sub, dist, mid, deg, angleOf, add } from '../geom/vec';
 import { bbox, nearest, boxOf } from '../geom/segment';
 import { intersect } from '../geom/intersect';
-import { findRegion } from '../geom/region';
 import { translation } from '../geom/matrix';
 import * as store from '../model/store';
 import type { State } from '../model/store';
 import type { Shape } from '../model/types';
 import { createShape, hitShape, keyPoints, shapeBox, toPaths, transformShape } from '../model/shapes';
 import { fillet, trim } from '../model/ops';
+import { makeRegion } from '../model/fills';
 import { fmt } from '../io/svgExport';
 import { drawShape } from './render';
 import { snap, Snap } from './snap';
@@ -264,17 +264,10 @@ export default function CanvasView() {
     // ---- tool actions ----------------------------------------------------
     const bucket = (p: Vec) => {
       const s = store.get();
-      // Infinite lines are clipped to a generous window around the artboard.
-      const reach = (s.doc.artboard.width + s.doc.artboard.height) * 3;
-      const segs = s.doc.shapes
-        .filter((x) => x.visible && x.type !== 'text' && x.name !== 'Region')
-        .flatMap((x) => (x.type === 'xline'
-          ? [{ k: 'L' as const, a: polar(x.p, -reach, rad(x.angle)), b: polar(x.p, reach, rad(x.angle)) }]
-          : toPaths(x).flatMap((q) => q.segs)));
-      const paths = findRegion(segs, p);
-      if (!paths) return store.notify('No closed region there. Check for gaps between curves.');
+      const found = makeRegion(s.doc, p);
+      if (!found) return store.notify('No closed region there. Check for gaps between curves.');
       const fills = s.style.fills.length ? s.style.fills : [{ type: 'solid' as const, color: '#2563eb', opacity: 1 }];
-      const region = createShape({ type: 'path', paths }, { fills, stroke: { ...s.style.stroke, enabled: false } });
+      const region = createShape({ type: 'path', paths: found.paths, link: found.link }, { fills, stroke: { ...s.style.stroke, enabled: false } });
       region.name = 'Region';
       // Fills sit under the linework that bounds them, above earlier fills.
       const shapes = [...s.doc.shapes];
@@ -282,7 +275,7 @@ export default function CanvasView() {
       shapes.forEach((x, i) => { if (x.name === 'Region') at = i + 1; });
       shapes.splice(at, 0, region);
       store.commit({ ...s.doc, shapes }, { selection: [region.id] });
-      store.notify('Region filled. Change its paint in Properties.');
+      store.notify('Region filled. It follows its boundary when that changes.');
     };
 
     const doTrim = (p: Vec) => {
@@ -306,8 +299,7 @@ export default function CanvasView() {
       const made = first && fillet(first, filletFirst.p, target, p, s.settings.filletRadius);
       filletFirst = null;
       if (!made) return store.notify('Those segments are parallel, or the radius is zero.');
-      store.replaceShapes([first!.id, target.id], made, [made[1].id]);
-      store.notify('');
+      if (store.replaceShapes([first!.id, target.id], made, [made[1].id])) store.notify('');
     };
 
     // ---- events ----------------------------------------------------------

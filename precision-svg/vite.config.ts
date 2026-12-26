@@ -6,8 +6,4 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 export default defineConfig({
   base: './',
   plugins: [react(), viteSingleFile()],
-  build: {
-    outDir: '../pages/precisionSvg',
-    emptyOutDir: true,
-  },
 });

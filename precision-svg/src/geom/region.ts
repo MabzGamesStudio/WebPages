@@ -3,26 +3,30 @@
  * intersection, then walk the planar graph to find the face around a point.
  * Lines stay lines and arcs stay arcs in the result.
  */
-import { Vec, dist, wrap, sub, cross } from './vec';
+import { Vec, v, dist, wrap, sub, cross } from './vec';
 import { Seg, SubPath, startOf, endOf, reverse, splitAt, pointAt, tangentAt, bbox, derivative } from './segment';
 import { intersect } from './intersect';
 
 const NODE_TOL = 1e-5;
 
-export function splitAll(segs: Seg[]): Seg[] {
-  const cuts: number[][] = segs.map(() => []);
-  const boxes = segs.map(bbox);
-  for (let i = 0; i < segs.length; i++) {
-    for (let j = i + 1; j < segs.length; j++) {
+/** A segment plus the index of whatever produced it. */
+export interface Tagged { seg: Seg; tag: number }
+
+export function splitTagged(items: Tagged[]): Tagged[] {
+  const cuts: number[][] = items.map(() => []);
+  const boxes = items.map((x) => bbox(x.seg));
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
       const a = boxes[i], b = boxes[j];
       if (a.x0 > b.x1 + 1e-6 || b.x0 > a.x1 + 1e-6 || a.y0 > b.y1 + 1e-6 || b.y0 > a.y1 + 1e-6) continue;
-      for (const h of intersect(segs[i], segs[j])) { cuts[i].push(h.t); cuts[j].push(h.u); }
+      for (const h of intersect(items[i].seg, items[j].seg)) { cuts[i].push(h.t); cuts[j].push(h.u); }
     }
   }
-  return segs.flatMap((s, i) => splitAt(s, cuts[i]));
+  return items.flatMap((x, i) => splitAt(x.seg, cuts[i]).map((seg) => ({ seg, tag: x.tag })));
 }
+export const splitAll = (segs: Seg[]): Seg[] => splitTagged(segs.map((seg) => ({ seg, tag: 0 }))).map((x) => x.seg);
 
-interface Half { seg: Seg; from: number; to: number; twin: number; angle: number; curv: number; used: boolean }
+interface Half { tag: number; seg: Seg; from: number; to: number; twin: number; angle: number; curv: number; used: boolean }
 
 /** Signed curvature at the start of a segment (used to order tangent edges). */
 function curvature(s: Seg): number {
@@ -33,7 +37,7 @@ function curvature(s: Seg): number {
   return l < 1e-9 ? 0 : cross(a, sub(b, a)) / 1e-4 / (l * l * l);
 }
 
-function buildGraph(segs: Seg[]) {
+function buildGraph(items: Tagged[]) {
   const nodes: Vec[] = [];
   const grid = new Map<string, number[]>();
   const nodeFor = (p: Vec) => {
@@ -48,7 +52,7 @@ function buildGraph(segs: Seg[]) {
   };
   const halves: Half[] = [];
   const seen: { a: number; b: number; m: Vec }[] = [];
-  for (const seg of segs) {
+  for (const { seg, tag } of items) {
     const a = nodeFor(startOf(seg)), b = nodeFor(endOf(seg)), m = pointAt(seg, 0.5);
     if (a === b && dist(m, nodes[a]) < NODE_TOL) continue;
     // Drop duplicate edges (overlapping geometry).
@@ -57,7 +61,7 @@ function buildGraph(segs: Seg[]) {
     const i = halves.length;
     for (const [s, from, to, twin] of [[seg, a, b, i + 1], [reverse(seg), b, a, i]] as const) {
       const d = tangentAt(s, 0);
-      halves.push({ seg: s, from, to, twin, angle: wrap(Math.atan2(d.y, d.x)), curv: curvature(s), used: false });
+      halves.push({ tag, seg: s, from, to, twin, angle: wrap(Math.atan2(d.y, d.x)), curv: curvature(s), used: false });
     }
   }
   // Remove dangling edges: they never bound a face.
@@ -119,34 +123,69 @@ export function insidePolygon(p: Vec, poly: Vec[]): boolean {
   return inside;
 }
 
-/** Outer boundary plus holes of the face containing `p`, or null if `p` is not enclosed. */
-export function findRegion(segs: Seg[], p: Vec): SubPath[] | null {
-  const { halves, out, alive } = buildGraph(splitAll(segs));
-  const cycles: { segs: Seg[]; area: number; poly: Vec[] }[] = [];
+export interface Face {
+  /** Outer boundary first, then holes. */
+  paths: SubPath[];
+  tags: Set<number>;
+  area: number;
+  centre: Vec;
+  /** A point strictly inside the face. */
+  inner: Vec;
+  contains: (p: Vec) => boolean;
+}
+
+/** Every enclosed face of the arrangement, with its holes. */
+export function findFaces(items: Tagged[]): Face[] {
+  const { halves, out, alive } = buildGraph(splitTagged(items));
+  const cycles: { segs: Seg[]; area: number; poly: Vec[]; tags: number[] }[] = [];
   for (let start = 0; start < halves.length; start++) {
     if (halves[start].used || !alive[start]) continue;
-    const cycle: Seg[] = [];
+    const cycle: Seg[] = [], tags: number[] = [];
     let i = start;
     while (!halves[i].used) {
       halves[i].used = true;
       cycle.push(halves[i].seg);
+      tags.push(halves[i].tag);
       const list = out[halves[i].to];
       const k = list.indexOf(halves[i].twin);
       i = list[(k - 1 + list.length) % list.length];
     }
     if (i !== start) continue;
     const area = signedArea(cycle);
-    if (Math.abs(area) > 1e-6) cycles.push({ segs: cycle, area, poly: flatten(cycle, 48) });
+    if (Math.abs(area) > 1e-6) cycles.push({ segs: cycle, area, poly: flatten(cycle, 48), tags });
   }
-  const bounded = cycles.filter((c) => c.area > 0 && insidePolygon(p, c.poly)).sort((a, b) => a.area - b.area);
-  const face = bounded[0];
-  if (!face) return null;
-  // Holes: outlines of disconnected islands lying inside the face.
-  const holes = cycles.filter((c) => c.area < 0 && -c.area < face.area - 1e-6 && !insidePolygon(p, c.poly)
-    && c.segs.every((s) => insidePolygon(pointAt(s, 0.5), face.poly))
-    && c.segs.some((s) => !face.segs.some((f) => dist(pointAt(f, 0.5), pointAt(s, 0.5)) < 1e-4)));
-  const top = holes.filter((h) => !holes.some((o) => o !== h && -o.area > -h.area + 1e-6 && insidePolygon(pointAt(h.segs[0], 0.5), o.poly)));
-  return [{ segs: face.segs, closed: true }, ...top.map((h) => ({ segs: h.segs, closed: true }))];
+  const outlines = cycles.filter((c) => c.area < 0);
+  return cycles.filter((c) => c.area > 0).map((face) => {
+    // Holes: outlines of disconnected islands lying inside the face.
+    const holes = outlines.filter((c) => -c.area < face.area - 1e-6
+      && c.segs.every((s) => insidePolygon(pointAt(s, 0.5), face.poly))
+      && c.segs.some((s) => !face.segs.some((f) => dist(pointAt(f, 0.5), pointAt(s, 0.5)) < 1e-4)));
+    const top = holes.filter((h) => !holes.some((o) => o !== h && -o.area > -h.area + 1e-6 && insidePolygon(pointAt(h.segs[0], 0.5), o.poly)));
+    const contains = (p: Vec) => insidePolygon(p, face.poly) && !top.some((h) => insidePolygon(p, h.poly));
+    let area = face.area, cx = 0, cy = 0;
+    for (const h of top) area += h.area;
+    for (const p of face.poly) { cx += p.x / face.poly.length; cy += p.y / face.poly.length; }
+    let inner = v(cx, cy);
+    search: for (const eps of [1e-2, 1e-4]) {
+      for (const seg of face.segs) {
+        const m = pointAt(seg, 0.5), d = tangentAt(seg, 0.5);
+        for (const p of [v(m.x - d.y * eps, m.y + d.x * eps), v(m.x + d.y * eps, m.y - d.x * eps)]) {
+          if (contains(p)) { inner = p; break search; }
+        }
+      }
+    }
+    return {
+      paths: [{ segs: face.segs, closed: true }, ...top.map((h) => ({ segs: h.segs, closed: true }))],
+      tags: new Set([...face.tags, ...top.flatMap((h) => h.tags)]),
+      area, centre: v(cx, cy), inner, contains,
+    };
+  });
+}
+
+/** Outer boundary plus holes of the face containing `p`, or null if `p` is not enclosed. */
+export function findRegion(segs: Seg[], p: Vec): SubPath[] | null {
+  const faces = findFaces(segs.map((seg) => ({ seg, tag: 0 }))).filter((f) => f.contains(p)).sort((a, b) => a.area - b.area);
+  return faces[0]?.paths ?? null;
 }
 
 /** Chain loose segments end to end into as few subpaths as possible. */

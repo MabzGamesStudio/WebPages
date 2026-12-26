@@ -6,6 +6,7 @@ import { importSVG } from '../io/svgImport';
 import { toSVG } from '../io/svgExport';
 import { fitView, fitSelection, zoomBy } from '../canvas/view';
 import { reset } from '../canvas/tools';
+import { cloneShapes } from '../model/fills';
 import { NumberField, TextField, Select } from './fields';
 
 export default function TopBar({ onHelp }: { onHelp: () => void }) {
@@ -32,10 +33,9 @@ export default function TopBar({ onHelp }: { onHelp: () => void }) {
       const doc = /\.svg$/i.test(file.name) || text.trimStart().startsWith('<') ? importSVG(text) : parseProject(text);
       reset();
       if (merge) {
-        const shapes = doc.shapes.map((s, i) => ({ ...s, id: `${s.id}-i${Date.now().toString(36)}${i}` }));
-        store.addShapes(shapes);
+        store.addShapes(cloneShapes(doc.shapes));
       } else {
-        store.commit(doc, { selection: [] });
+        store.commit(doc, { selection: [] }, true);
         setName(file.name.replace(/(\.psvg)?\.(json|svg)$/i, ''));
       }
       fitView();
@@ -65,7 +65,7 @@ export default function TopBar({ onHelp }: { onHelp: () => void }) {
   return (
     <header className="topbar">
       <input className="docname" aria-label="File name" value={name} onChange={(e) => setName(e.target.value.replace(/[\\/:*?"<>|]/g, ''))} />
-      <button onClick={() => { reset(); store.commit(store.emptyDoc(), { selection: [] }); fitView(); store.notify('New drawing. Undo brings the previous one back.'); }}>New</button>
+      <button onClick={() => { reset(); store.commit(store.emptyDoc(), { selection: [] }, true); fitView(); store.notify('New drawing. Undo brings the previous one back.'); }}>New</button>
       <button onClick={() => openInput.current?.click()}>Open</button>
       <button id="save" onClick={() => saveProject(store.get().doc, name)}>Save</button>
       <button onClick={() => importInput.current?.click()}>Import</button>
@@ -82,8 +82,8 @@ export default function TopBar({ onHelp }: { onHelp: () => void }) {
       <button aria-pressed={settings.gridSnap} className={settings.gridSnap ? 'on' : ''} onClick={() => set({ gridSnap: !settings.gridSnap })}>Grid snap</button>
       <button aria-pressed={settings.objectSnap} className={settings.objectSnap ? 'on' : ''} onClick={() => set({ objectSnap: !settings.objectSnap })}>Object snap</button>
       <button aria-pressed={settings.outline} className={settings.outline ? 'on' : ''} onClick={() => set({ outline: !settings.outline })}>Wireframe</button>
-      {(tool === 'polygon' || tool === 'star') && <NumberField label={tool === 'star' ? 'Points' : 'Sides'} min={3} max={360} value={settings.sides} onChange={(n) => set({ sides: Math.round(n) })} />}
-      {tool === 'fillet' && <NumberField label="Fillet radius" min={0.001} value={settings.filletRadius} onChange={(filletRadius) => set({ filletRadius })} />}
+      {(tool === 'polygon' || tool === 'star') && <NumberField k="settings.sides" label={tool === 'star' ? 'Points' : 'Sides'} min={3} max={360} value={settings.sides} onChange={(n) => set({ sides: Math.round(n) })} />}
+      {tool === 'fillet' && <NumberField k="settings.filletRadius" label="Fillet radius" min={0.001} value={settings.filletRadius} onChange={(filletRadius) => set({ filletRadius })} />}
       <button onClick={onHelp}>Help</button>
       <input ref={openInput} type="file" accept=".json,.svg,image/svg+xml,application/json" hidden onChange={pick(false)} />
       <input ref={importInput} type="file" accept=".svg,.json,image/svg+xml,application/json" hidden onChange={pick(true)} />

@@ -13,11 +13,13 @@ import * as act from './ui/actions';
 
 const SHORTCUTS: [string, string][] = [
   ['Scroll / pinch', 'Zoom at pointer'], ['Middle-drag, Space-drag', 'Pan'], ['Shift', 'Lock angle while drawing or dragging'], ['Alt', 'Bypass snapping'],
-  ['Type while drawing', '100,50 absolute · @20,0 relative · 80<45 polar · 64 distance'], ['Math in any field', '512/3 · 40*phi · sqrt(2)*64'],
+  ['Type while drawing', '100,50 absolute · @20,0 relative · 80<45 polar · 64 distance'], ['Drag a field label', 'Change the number left/right (Shift ×10, Alt ×0.1)'], ['Padlock on a field', 'No edit can change that value until unlocked'],
+  ['Math in any field', '512/3 · 40*phi · sqrt(2)*64'],
   ['Enter / right-click', 'Finish a polyline or Bézier'], ['Esc', 'Cancel, then return to Select'], ['Ctrl/⌘ Z, Shift+Z', 'Undo, redo'],
   ['Ctrl/⌘ C X V D A', 'Copy, cut, paste, duplicate, select all'], ['Ctrl/⌘ S', 'Save project file'], ['Delete', 'Remove selection'],
   ['Arrows, Shift+Arrows', 'Nudge by 1 or by grid size'], ['[ and ]', 'Lower, raise'], ['0 / Z', 'Fit artboard / fit selection'],
   ['G / S / O / X', 'Grid, grid snap, object snap, construction mode'], ['Box select', 'Left→right: fully inside. Right→left: touching.'],
+  ['Fill area', 'Fills follow their boundary objects; reshaping or moving a fill by itself detaches it'],
   ['Angles', 'Degrees, clockwise from the +X axis (SVG coordinates, +Y down).'],
 ];
 
