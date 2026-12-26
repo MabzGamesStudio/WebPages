@@ -1,0 +1,67 @@
+@use '../abstracts/variables' as *;
+@use '../abstracts/mixins' as *;
+
+.hg-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  background: $color-surface;
+  z-index: $z-panel;
+
+  &--left {
+    border-right: 1px solid $color-border;
+  }
+
+  &--right {
+    border-left: 1px solid $color-border;
+  }
+
+  &.is-folded {
+    width: $panel-rail-width;
+  }
+
+  &__header {
+    @include flex-row;
+    justify-content: space-between;
+    padding: $space-2 $space-3;
+    border-bottom: 1px solid $color-border;
+  }
+
+  &.is-folded &__header {
+    justify-content: center;
+    padding: $space-2 0;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: $font-size-sm;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: $color-text-muted;
+  }
+
+  &__fold {
+    width: 24px;
+    height: 24px;
+    background: transparent;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+  }
+
+  &__body {
+    @include flex-column(0);
+    flex: 1;
+    min-height: 0;
+  }
+
+  &__content {
+    @include scrollable;
+    flex: 1;
+    padding: $space-3;
+  }
+}
+
+.hg-empty {
+  padding: $space-4;
+  color: $color-text-muted;
+}

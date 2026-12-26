@@ -1,0 +1,10 @@
+// SCSS entry. Order: base -> layout -> components.
+// Convention: BEM class names prefixed with "hg-" (e.g. hg-panel__header, hg-icon-button.is-active).
+@use 'base/reset';
+@use 'layout/shell';
+@use 'layout/panel';
+@use 'components/controls';
+@use 'components/canvas';
+@use 'components/forms';
+@use 'components/inspector';
+@use 'components/feedback';

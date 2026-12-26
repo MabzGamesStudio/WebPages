@@ -23,6 +23,7 @@ export function ChatView({ chat }: { chat: Chat }) {
   const stick = useRef(true);
   const lastInput = useRef(0);
   const stepUntil = useRef(0); // an arrow scroll is in progress
+  const stepGoal = useRef<number | null>(null); // where that scroll is heading
   const spacer = useRef<HTMLDivElement>(null);
   const ourTop = useRef(0); // where we last scrolled to ourselves
   const limits = limitsFor(settings, chat.model);
@@ -47,10 +48,11 @@ export function ChatView({ chat }: { chat: Chat }) {
       el.scrollTop = el.scrollHeight;
       ourTop.current = el.scrollTop;
     }
-  }, [chat.messages]);
+  }, [chat.messages, busy?.status]);
   useEffect(() => setNote(''), [chat.messages.length]);
 
   const userIntent = (up: boolean) => {
+    stepGoal.current = null;
     lastInput.current = Date.now();
     if (up) {
       stick.current = false;
@@ -60,6 +62,7 @@ export function ChatView({ chat }: { chat: Chat }) {
   const jump = () => {
     const el = scroller.current;
     if (!el) return;
+    stepGoal.current = null;
     stick.current = true;
     setAway(false);
     clearSpacer();
@@ -78,17 +81,19 @@ export function ChatView({ chat }: { chat: Chat }) {
     lastInput.current = Date.now();
     const top = el.getBoundingClientRect().top;
     const items = Array.from(el.querySelectorAll<HTMLElement>('[data-msg="user"]'));
-    const offset = (n: HTMLElement) => n.getBoundingClientRect().top - top;
+    // Count from where the last press is heading, not where the animation has got to, so fast presses add up.
+    const from = stepGoal.current ?? el.scrollTop;
+    const offset = (n: HTMLElement) => n.getBoundingClientRect().top - top + el.scrollTop - from;
     const target = dir < 0 ? [...items].reverse().find((n) => offset(n) < -2) : items.find((n) => offset(n) > 2);
     if (!target && dir > 0) return jump();
     stick.current = false;
     setAway(true);
     stepUntil.current = Date.now() + 1000;
-    if (!target) return el.scrollTo({ top: 0, behavior: 'smooth' });
-    const goal = el.scrollTop + offset(target);
+    const goal = target ? from + offset(target) : 0;
+    stepGoal.current = goal;
     // The last messages may be too short to reach the top, so add just enough room below them.
     const content = el.scrollHeight - pad.offsetHeight;
-    pad.style.height = `${Math.max(0, Math.ceil(goal + el.clientHeight - content))}px`;
+    pad.style.height = `${Math.max(0, Math.ceil(Math.max(goal, el.scrollTop) + el.clientHeight - content))}px`;
     el.scrollTo({ top: goal, behavior: 'smooth' });
   };
   const clearSpacer = () => {
@@ -190,6 +195,7 @@ export function ChatView({ chat }: { chat: Chat }) {
         onKeyDown={(e) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && userIntent(true)}
         onScroll={(e) => {
           const el = e.currentTarget;
+          if (stepGoal.current !== null && Math.abs(el.scrollTop - stepGoal.current) < 2) stepGoal.current = null;
           const extra = spacer.current?.offsetHeight ?? 0;
           if (extra) {
             // Extra room from the arrows: drop it once you are back above the real end.
@@ -230,6 +236,11 @@ export function ChatView({ chat }: { chat: Chat }) {
               <MessageView message={m} expandReasoning={d.expandReasoning} />
             </div>
           ))}
+          {here && (
+            <p className="status status--live" role="status">
+              {busy.status}
+            </p>
+          )}
           {!busy && last && (
             <button className="link" onClick={() => retry(chat.id)} disabled={!known}>
               {last.role === 'user' ? 'Get a reply' : 'Regenerate reply'}
@@ -245,9 +256,11 @@ export function ChatView({ chat }: { chat: Chat }) {
             Jump to latest
           </button>
         )}
-        <p className="status" role="status">
-          {here ? busy.status : busy ? 'Another chat is still generating.' : note}
-        </p>
+        {!here && (busy || note) && (
+          <p className="status" role="status">
+            {busy ? 'Another chat is still generating.' : note}
+          </p>
+        )}
         <Composer
           images={attached}
           canAttach={limits.vision}

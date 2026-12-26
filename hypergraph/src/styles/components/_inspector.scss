@@ -1,0 +1,271 @@
+@use '../abstracts/variables' as *;
+@use '../abstracts/mixins' as *;
+
+.hg-node-appearance,
+.hg-edge-appearance {
+  margin-bottom: $space-3;
+
+  > .hg-section-title {
+    @include flex-row;
+    justify-content: space-between;
+    margin-top: 0;
+  }
+}
+
+.hg-animation {
+  margin-bottom: $space-3;
+  padding: $space-2;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+
+  &__head {
+    @include flex-row($space-1);
+    margin-bottom: $space-2;
+
+    > :first-child {
+      flex: 1;
+    }
+  }
+}
+
+.hg-track {
+  margin: $space-2 0;
+  padding: $space-2;
+  background: $color-bg;
+  border-radius: $radius-sm;
+
+  &__head {
+    @include flex-row;
+    justify-content: space-between;
+  }
+
+  &__title {
+    font-weight: 600;
+    font-size: $font-size-sm;
+  }
+}
+
+.hg-keyframe {
+  margin: $space-2 0;
+  padding-left: $space-2;
+  border-left: 2px solid $color-border;
+
+  &__head {
+    display: grid;
+    grid-template-columns: auto 64px 1fr auto;
+    align-items: center;
+    gap: $space-1;
+    margin-bottom: $space-1;
+  }
+}
+
+.hg-data-tab {
+  &__add {
+    margin-bottom: $space-1;
+
+    > :first-child {
+      flex: 1;
+    }
+  }
+}
+
+.hg-data-entry {
+  padding-top: $space-1;
+}
+
+.hg-kv {
+  @include flex-column($space-1);
+
+  &__row {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr auto;
+    align-items: center;
+    gap: $space-1;
+
+    &--params {
+      grid-template-columns: 1fr 86px 1fr auto;
+    }
+  }
+}
+
+.hg-params {
+  margin-top: $space-3;
+}
+
+.hg-triggers-tab {
+  &__owner {
+    margin-bottom: $space-2;
+  }
+}
+
+.hg-console {
+  @include scrollable;
+  max-height: 200px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: $font-mono;
+  font-size: 11px;
+
+  &__line {
+    padding: 2px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    white-space: pre-wrap;
+    word-break: break-word;
+
+    &--error {
+      color: $color-danger;
+    }
+  }
+}
+
+.hg-global-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto auto;
+  align-items: center;
+  gap: $space-1;
+  margin-bottom: $space-1;
+
+  &--button {
+    grid-template-columns: 1fr 1fr 96px auto;
+  }
+}
+
+// The left panel is narrow and these editors nest sections two or three deep: the label goes above
+// its control there, or the inputs shrink to nothing.
+.hg-tag-style,
+.hg-global-options .hg-section .hg-section {
+  .hg-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    margin-bottom: $space-2;
+  }
+
+  .hg-section__body {
+    padding-left: $space-2;
+    padding-right: $space-2;
+  }
+}
+
+// In the library panel, controls made of several parts get the whole width, label on top.
+.hg-panel--left .hg-field:has(.hg-pair, .hg-color, .hg-tag-input, .hg-gradient-editor) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+// Registry
+.hg-registry {
+  &__entry {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  &__summary {
+    @include flex-row($space-2);
+    padding: 5px 2px;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__sample {
+    flex: 0 0 18px;
+    text-align: center;
+    font-size: $font-size-sm;
+  }
+
+  &__body {
+    padding: $space-1 0 $space-3 $space-2;
+  }
+}
+
+.hg-tag-style {
+  margin-top: $space-2;
+}
+
+// Views
+.hg-views {
+  &__list {
+    margin: 0 0 $space-3;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px $space-1;
+    padding: 3px 4px;
+    border-radius: $radius-sm;
+
+    &.is-current {
+      background: $color-accent-soft;
+    }
+  }
+
+  &__owner {
+    grid-column: 1;
+    margin: 0;
+  }
+}
+
+// View-mode info panel
+.hg-info {
+  @include scrollable;
+  padding: $space-3;
+
+  &__card {
+    margin-bottom: $space-3;
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+  }
+
+  &__title {
+    margin: 0 0 $space-2;
+    font-size: $font-size-md;
+  }
+
+  &__list {
+    margin: 0;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: 84px 1fr;
+    gap: $space-2;
+    margin-bottom: $space-1;
+
+    dt {
+      color: $color-text-muted;
+      font-size: $font-size-sm;
+    }
+
+    dd {
+      margin: 0;
+      min-width: 0;
+      word-break: break-word;
+    }
+
+    code {
+      font-family: $font-mono;
+      font-size: $font-size-sm;
+    }
+  }
+
+  &__pairs {
+    margin: 0;
+    padding-left: $space-3;
+  }
+}

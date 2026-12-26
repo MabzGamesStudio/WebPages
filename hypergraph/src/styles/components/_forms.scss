@@ -1,0 +1,363 @@
+@use '../abstracts/variables' as *;
+@use '../abstracts/mixins' as *;
+
+// Small layout helpers used inside fields.
+.hg-row {
+  @include flex-row($space-2);
+  flex-wrap: wrap;
+
+  &--tight {
+    gap: 2px;
+    flex-wrap: nowrap;
+  }
+
+  &--end {
+    justify-content: flex-end;
+  }
+
+  &--nowrap {
+    flex-wrap: nowrap;
+  }
+}
+
+.hg-stack {
+  @include flex-column($space-1);
+  min-width: 0;
+  width: 100%;
+}
+
+.hg-hint {
+  margin: 0 0 $space-2;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+  line-height: 1.4;
+
+  code {
+    font-family: $font-mono;
+    color: $color-text;
+  }
+
+  &--warn {
+    color: #e6a23c;
+  }
+}
+
+.hg-form-error {
+  margin: $space-2 0;
+  padding: $space-2;
+  border: 1px solid $color-danger;
+  border-radius: $radius-sm;
+  color: $color-danger;
+  font-size: $font-size-sm;
+}
+
+.hg-id {
+  font-family: $font-mono;
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+  word-break: break-all;
+  user-select: all;
+}
+
+.hg-badge {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: $color-surface-raised;
+  border: 1px solid $color-border;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: $color-text-muted;
+
+  &--pin {
+    border-color: $color-accent;
+    color: $color-accent;
+  }
+}
+
+// Inputs
+.hg-input {
+  min-width: 0;
+
+  &--select {
+    padding-right: 2px;
+  }
+
+  &--mono {
+    font-family: $font-mono;
+    font-size: $font-size-sm;
+  }
+
+  &--multiline {
+    min-height: 60px;
+    resize: vertical;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+  }
+
+  &--number {
+    // The spin buttons take room that the number needs.
+    appearance: textfield;
+    -moz-appearance: textfield;
+
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+      appearance: none;
+      margin: 0;
+    }
+  }
+}
+
+.hg-number {
+  @include flex-row($space-1);
+  width: 100%;
+  min-width: 0;
+
+  &__unit {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+  }
+}
+
+.hg-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $space-1;
+  width: 100%;
+
+  &__cell {
+    @include flex-row($space-1);
+    min-width: 0;
+  }
+
+  &__label {
+    color: $color-text-muted;
+    font-size: 11px;
+  }
+}
+
+.hg-checkbox {
+  @include flex-row($space-2);
+  cursor: pointer;
+  font-size: $font-size-sm;
+
+  input {
+    margin: 0;
+    accent-color: $color-accent;
+  }
+}
+
+.hg-checklist {
+  @include flex-column($space-1);
+  margin-top: $space-2;
+
+  &--nested {
+    margin-left: $space-4;
+  }
+}
+
+.hg-color {
+  @include flex-row($space-1);
+  flex-wrap: wrap; // in a narrow column the opacity slider drops below instead of squeezing the text
+  width: 100%;
+  min-width: 0;
+
+  &__swatch {
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    background: transparent;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    cursor: pointer;
+  }
+
+  &__text {
+    flex: 1 1 88px;
+    min-width: 88px;
+  }
+
+  &__alpha {
+    flex: 1 1 52px;
+    min-width: 52px;
+    max-width: 100%;
+    accent-color: $color-accent;
+  }
+}
+
+.hg-swatch {
+  display: inline-block;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  border: 1px solid $color-border;
+  border-radius: 3px;
+}
+
+.hg-tag-input {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1;
+  width: 100%;
+  padding: 3px;
+  background: $color-bg;
+  border: 1px solid $color-border;
+  border-radius: $radius-sm;
+
+  &:focus-within {
+    @include focus-ring;
+  }
+
+  &__field {
+    flex: 1 1 60px;
+    min-width: 60px;
+    padding: 2px 4px;
+    background: transparent;
+    border: 0;
+    outline: none;
+  }
+}
+
+.hg-tag {
+  @include flex-row(2px);
+  padding: 1px 4px 1px 8px;
+  background: $color-accent-soft;
+  border: 1px solid $color-accent;
+  border-radius: 10px;
+  font-size: $font-size-sm;
+
+  &__remove {
+    padding: 0 4px;
+    background: transparent;
+    border: 0;
+    color: $color-text-muted;
+    line-height: 1;
+
+    &:hover {
+      color: $color-text;
+    }
+  }
+}
+
+.hg-icon-text {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: $radius-sm;
+  color: $color-text-muted;
+
+  &:hover:not(:disabled) {
+    color: $color-text;
+    border-color: $color-border;
+  }
+
+  &:disabled {
+    opacity: 0.3;
+  }
+}
+
+.hg-gradient-editor {
+  @include flex-column($space-1);
+  width: 100%;
+
+  &__preview {
+    height: 18px;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+  }
+
+  &__stops {
+    @include flex-column($space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__stop {
+    display: grid;
+    grid-template-columns: 62px 1fr 22px;
+    align-items: center;
+    gap: $space-1;
+  }
+}
+
+// Foldable group of fields.
+.hg-section {
+  margin: 0 0 $space-2;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  background: rgba(255, 255, 255, 0.015);
+
+  .hg-section {
+    border-color: transparent;
+    background: transparent;
+    margin-left: 0;
+  }
+
+  &__summary {
+    @include flex-row($space-2);
+    justify-content: space-between;
+    padding: $space-2 $space-3;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: '▸';
+      flex: 0 0 auto;
+      color: $color-text-muted;
+      font-size: 10px;
+      transition: transform 0.12s;
+    }
+  }
+
+  &[open] > &__summary::before {
+    transform: rotate(90deg);
+  }
+
+  &__title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: $font-size-sm;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__action {
+    flex: 0 0 auto;
+    cursor: default;
+  }
+
+  &__body {
+    padding: 0 $space-3 $space-2;
+  }
+}
+
+.hg-code-editor {
+  &__input {
+    tab-size: 2;
+    white-space: pre;
+    overflow: auto;
+
+    &.has-error {
+      border-color: $color-danger;
+    }
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+}

@@ -1,0 +1,24 @@
+@use 'variables' as *;
+
+@mixin flex-row($gap: $space-2) {
+  display: flex;
+  align-items: center;
+  gap: $gap;
+}
+
+@mixin flex-column($gap: $space-2) {
+  display: flex;
+  flex-direction: column;
+  gap: $gap;
+}
+
+@mixin focus-ring {
+  outline: 2px solid $color-accent;
+  outline-offset: 1px;
+}
+
+@mixin scrollable {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: $color-border transparent;
+}

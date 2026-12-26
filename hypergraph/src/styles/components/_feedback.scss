@@ -1,0 +1,239 @@
+@use '../abstracts/variables' as *;
+@use '../abstracts/mixins' as *;
+
+// Toasts: bottom center, above the canvas and panels.
+.hg-toasts {
+  position: fixed;
+  bottom: $space-4;
+  left: 50%;
+  z-index: 100;
+  @include flex-column($space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.hg-toast {
+  @include flex-row($space-3);
+  max-width: min(520px, 92vw);
+  padding: $space-2 $space-3;
+  background: $color-surface-raised;
+  border: 1px solid $color-border;
+  border-left-width: 3px;
+  border-radius: $radius-sm;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+
+  &--success {
+    border-left-color: #3fb950;
+  }
+
+  &--error {
+    border-left-color: $color-danger;
+  }
+
+  &--info {
+    border-left-color: $color-accent;
+  }
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+    word-break: break-word;
+  }
+
+  &__close {
+    padding: 0 $space-1;
+    background: transparent;
+    border: 0;
+    color: $color-text-muted;
+    font-size: 16px;
+    line-height: 1;
+
+    &:hover {
+      color: $color-text;
+    }
+  }
+}
+
+// Dialogs
+.hg-dialog {
+  @include flex-column($space-3);
+  width: min(440px, 92vw);
+  max-height: 80vh;
+  padding: $space-4;
+  background: $color-surface;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+
+  &__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.5);
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  &__list {
+    @include scrollable;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__item {
+    @include flex-column(2px);
+    align-items: flex-start;
+    width: 100%;
+    margin-bottom: $space-1;
+    padding: $space-2 $space-3;
+    background: transparent;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    text-align: left;
+
+    span {
+      color: $color-text-muted;
+      font-size: $font-size-sm;
+    }
+
+    &:hover,
+    &:focus-visible {
+      border-color: $color-accent;
+      background: $color-accent-soft;
+      outline: none;
+    }
+  }
+}
+
+.hg-dialog--code {
+  width: min(960px, 94vw);
+  max-height: 86vh;
+  overflow: auto;
+}
+
+.hg-code {
+  display: flex;
+  overflow: auto;
+  max-height: 68vh;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: $radius-md;
+  font-size: 12px;
+  line-height: 1.5;
+
+  pre {
+    margin: 0;
+    padding: $space-3;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  &__numbers {
+    text-align: right;
+    opacity: 0.4;
+    user-select: none;
+  }
+
+  &__text {
+    flex: 1;
+    user-select: text;
+  }
+
+  &__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: $space-3;
+  }
+
+  &__comments {
+    margin: 0;
+    max-height: 36vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    user-select: text;
+    font-size: 12px;
+  }
+
+  &__notes {
+    width: 100%;
+    background: rgba(0, 0, 0, 0.35);
+    color: inherit;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    padding: $space-3;
+    font: inherit;
+  }
+
+  &__depth {
+    align-items: center;
+    flex-wrap: wrap;
+
+    label {
+      flex-wrap: nowrap;
+      align-items: center;
+    }
+
+    input {
+      width: 72px;
+    }
+  }
+
+  &__graph {
+    overflow: auto;
+    max-height: 62vh;
+    flex-shrink: 0;
+  }
+
+  &__edge {
+    fill: none;
+    stroke: rgba(148, 163, 184, 0.45);
+  }
+
+  &__box {
+    rect {
+      fill: #1d4ed8;
+    }
+
+    &--file rect { fill: #0f766e; }
+    &--dir rect { fill: #92600a; }
+    &--class rect { fill: #7e22ce; }
+    &--variable rect { fill: #a16207; }
+    &--package rect,
+    &--module rect { fill: #475569; }
+
+    text {
+      fill: #fff;
+      font-size: 12px;
+    }
+
+    &.is-link {
+      cursor: pointer;
+    }
+  }
+
+  &__where {
+    opacity: 0.65;
+    font-size: 10px !important;
+  }
+}
+
+// syntax colours of the code window, on its dark background
+.hg-tok--keyword { color: #c792ea; }
+.hg-tok--string { color: #a5d6a7; }
+.hg-tok--number { color: #f8a978; }
+.hg-tok--literal { color: #ff8a80; }
+.hg-tok--comment { color: #8292a8; font-style: italic; }
+.hg-tok--function { color: #82b1ff; }
+.hg-tok--type { color: #ffd580; }
+.hg-tok--property { color: #89ddff; }
+.hg-tok--punctuation { color: #aab4c5; }

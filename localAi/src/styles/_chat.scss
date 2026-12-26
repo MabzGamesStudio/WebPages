@@ -120,7 +120,7 @@
   &__copy { background: none; border: 0; color: var(--text); padding: 0.15rem 0.5rem; border-radius: 6px; &:hover { background: var(--code); } }
 }
 
-.composer-wrap { position: relative; }
+.composer-wrap { position: relative; padding-top: 0.5rem; }
 .latest { position: absolute; right: 1rem; top: -2.6rem; box-shadow: 0 2px 8px #0003; }
 
 .status { min-height: 1.3rem; margin: 0; font-size: 0.82rem; color: var(--muted); }
@@ -136,7 +136,12 @@
     line-height: 1.5;
     border-radius: 12px;
   }
-  &__actions { display: flex; gap: 0.5rem; margin-top: 0.3rem; }
+  &__actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.8rem;
+    button { touch-action: manipulation; } // quick taps must not be read as double-tap zoom on iOS
+  }
   &__thumbs {
     display: flex;
     gap: 0.4rem;
@@ -191,3 +196,6 @@
 }
 @keyframes pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .dot--checking { animation: none; opacity: 0.6; } }
+
+.status--live { margin: -0.6rem 0 1rem; animation: pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .status--live { animation: none; } }

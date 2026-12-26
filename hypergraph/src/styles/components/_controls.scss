@@ -1,0 +1,185 @@
+@use '../abstracts/variables' as *;
+@use '../abstracts/mixins' as *;
+
+.hg-button {
+  padding: $space-1 $space-3;
+  background: $color-surface-raised;
+  border: 1px solid $color-border;
+  border-radius: $radius-sm;
+
+  &:hover {
+    border-color: $color-accent;
+  }
+
+  &--primary {
+    background: $color-accent;
+    border-color: $color-accent;
+    color: #fff;
+  }
+
+  &--ghost {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  &--danger {
+    border-color: $color-danger;
+    color: $color-danger;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.hg-icon-button {
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: $radius-sm;
+
+  &:hover:not(:disabled) {
+    background: $color-surface-raised;
+  }
+
+  &.is-active {
+    background: $color-accent-soft;
+    border-color: $color-accent;
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.hg-tabs {
+  display: flex;
+  border-bottom: 1px solid $color-border;
+
+  &__tab {
+    flex: 1;
+    padding: $space-2 $space-1;
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: $color-text-muted;
+
+    &.is-active {
+      color: $color-text;
+      border-bottom-color: $color-accent;
+    }
+  }
+}
+
+.hg-field {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr); // minmax: a wide control (tags, code) must shrink, not push the panel wider
+  align-items: center;
+  gap: $space-2;
+  margin-bottom: $space-2;
+
+  &__label {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+  }
+
+  &__control {
+    min-width: 0;
+  }
+
+  &.is-mixed &__control {
+    opacity: 0.6;
+  }
+}
+
+.hg-input {
+  width: 100%;
+  padding: $space-1 $space-2;
+  background: $color-bg;
+  border: 1px solid $color-border;
+  border-radius: $radius-sm;
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &--color {
+    padding: 0;
+    height: 28px;
+  }
+}
+
+.hg-section-title {
+  margin: $space-3 0 $space-2;
+  font-size: $font-size-sm;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: $color-text-muted;
+}
+
+.hg-code-editor {
+  &__input {
+    width: 100%;
+    min-height: 160px;
+    padding: $space-2;
+    background: $color-bg;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    font-family: $font-mono;
+    font-size: $font-size-sm;
+    resize: vertical;
+  }
+
+  &__error {
+    margin: $space-1 0 0;
+    color: $color-danger;
+    font-size: $font-size-sm;
+  }
+}
+
+.hg-presets {
+  &__list {
+    margin: 0 0 $space-3;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__item {
+    @include flex-column(2px);
+    align-items: flex-start;
+    width: 100%;
+    margin-bottom: $space-1;
+    padding: $space-2 $space-3;
+    background: transparent;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    text-align: left;
+
+    span {
+      color: $color-text-muted;
+      font-size: $font-size-sm;
+    }
+
+    &.is-active {
+      border-color: $color-accent;
+      background: $color-accent-soft;
+    }
+  }
+}
+
+.hg-file-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  small {
+    opacity: 0.7;
+    overflow-wrap: anywhere;
+  }
+}

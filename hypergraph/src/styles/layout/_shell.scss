@@ -1,0 +1,63 @@
+@use '../abstracts/variables' as *;
+@use '../abstracts/mixins' as *;
+
+.hg-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+
+  &__body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  &__main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__canvas {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+.hg-toolbar {
+  @include flex-row($space-4);
+  flex: 0 0 $toolbar-height;
+  padding: 0 $space-3;
+  background: $color-surface;
+  border-bottom: 1px solid $color-border;
+
+  &__group {
+    @include flex-row($space-1);
+    padding-right: $space-3;
+    border-right: 1px solid $color-border;
+
+    &:last-child {
+      border-right: 0;
+    }
+  }
+}
+
+.hg-mode-switch {
+  display: inline-flex;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  overflow: hidden;
+
+  &__option {
+    padding: $space-1 $space-3;
+    background: transparent;
+    border: 0;
+
+    &.is-active {
+      background: $color-accent;
+      color: #fff;
+    }
+  }
+}

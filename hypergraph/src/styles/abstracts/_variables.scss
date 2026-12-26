@@ -1,0 +1,36 @@
+// Design tokens. Use these (or the CSS custom properties generated from them in base/_theme.scss)
+// instead of hard-coded values.
+
+// Colors
+$color-bg: #14161c;
+$color-surface: #1b1e26;
+$color-surface-raised: #232733;
+$color-border: #2f3443;
+$color-text: #e8eaf0;
+$color-text-muted: #9097a8;
+$color-accent: #4c8dff;
+$color-accent-soft: rgba(76, 141, 255, 0.18);
+$color-danger: #e5484d;
+
+// Spacing scale
+$space-1: 4px;
+$space-2: 8px;
+$space-3: 12px;
+$space-4: 16px;
+$space-5: 24px;
+
+// Radii / sizes
+$radius-sm: 4px;
+$radius-md: 8px;
+$toolbar-height: 44px;
+$panel-rail-width: 36px;
+
+// Typography
+$font-sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+$font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+$font-size-sm: 12px;
+$font-size-md: 13px;
+
+// Layers
+$z-overlay: 10;
+$z-panel: 20;
