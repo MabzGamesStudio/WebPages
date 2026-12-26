@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { isIOS } from '../../lib/device';
+import { StatusButton } from './StatusButton';
 
 interface Props {
   images: string[];
@@ -76,6 +77,7 @@ export function Composer({ images, canAttach, problem, busy, generatingHere, dis
       />
       <div className="composer__actions">
         <span className="spacer" />
+        <StatusButton />
         {canAttach && (
           <>
             <button className="button" onClick={() => picker.current?.click()} disabled={generatingHere}>

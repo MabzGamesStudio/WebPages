@@ -148,3 +148,46 @@
 
 .chat--temp .chat__header { border-bottom: 2px dashed var(--temp); }
 .button--icon { padding-inline: 0.7rem; font-weight: 700; }
+
+.health {
+  position: relative;
+  &__button { padding: 0.45rem 0.6rem; display: inline-flex; align-items: center; }
+  &__dots { display: grid; grid-template-columns: repeat(2, 9px); gap: 4px; }
+  &__panel {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 0.4rem);
+    z-index: 5;
+    width: min(300px, 86vw);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.8rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 4px 18px #0003;
+    ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+    li { display: flex; gap: 0.6rem; align-items: flex-start; .dot { margin-top: 0.3rem; flex: none; } }
+    div { display: flex; flex-direction: column; min-width: 0; }
+    small { color: var(--muted); overflow-wrap: anywhere; }
+  }
+}
+
+.dot {
+  --c: #888;
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c);
+  &--llm { --c: #22a559; }
+  &--search { --c: #8b5cf6; }
+  &--relay { --c: #f59e0b; }
+  &--tor { --c: #3b82f6; }
+  &--unset { background: var(--muted); opacity: 0.35; } // gray: not set up
+  &--fail { background: #e5484d; } // red: not connecting
+  &--checking { animation: pulse 1s ease-in-out infinite; }
+}
+@keyframes pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .dot--checking { animation: none; opacity: 0.6; } }

@@ -101,6 +101,7 @@ createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return res.writeHead(204, cors).end();
   if (RELAY_TOKEN && req.headers.authorization !== `Bearer ${RELAY_TOKEN}`) return reply(401, { error: 'Bad token' });
   const url = new URL(req.url, 'http://x');
+  if (req.method === 'GET' && url.pathname === '/health') return reply(200, { ok: true });
   const match = url.pathname.match(/^\/jobs(?:\/([a-f0-9]{32}))?$/);
   if (!match) return reply(404, { error: 'Not found' });
   const job = match[1] ? jobs.get(match[1]) : undefined;

@@ -113,6 +113,12 @@ The app never stores temporary chats, but your LLM server is separate:
 - LM Studio has its own logging in the app's developer tab; turn it off or clear it. llama.cpp: avoid its verbose and
   log-file options, and check what it prints.
 
+## Status button
+
+The four dots beside Send: green = LLM server, purple = web search, orange = relay, blue = Tor search. Gray means not set up,
+red means not connecting. It checks when a chat opens and when you tap it (which also shows details). Restart `relay.mjs` and `search-proxy.mjs`
+after updating, because they now answer `/health`.
+
 ## How it behaves
 
 - **Stored chats** live in this browser's IndexedDB. They do not sync between devices.

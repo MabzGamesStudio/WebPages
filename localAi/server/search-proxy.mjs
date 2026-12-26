@@ -82,8 +82,9 @@ createServer(async (req, res) => {
   const send = (code, body) => res.writeHead(code, headers).end(JSON.stringify(body));
   if (req.method === 'OPTIONS') return res.writeHead(204, headers).end();
   const url = new URL(req.url, 'http://localhost');
-  if (req.method !== 'GET' || url.pathname !== '/search') return send(404, { error: 'Not found' });
   if (PROXY_TOKEN && req.headers.authorization !== `Bearer ${PROXY_TOKEN}`) return send(401, { error: 'Bad token' });
+  if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });
+  if (req.method !== 'GET' || url.pathname !== '/search') return send(404, { error: 'Not found' });
   const q = url.searchParams.get('q')?.slice(0, 400);
   if (!q) return send(400, { error: 'Missing q' });
   try {

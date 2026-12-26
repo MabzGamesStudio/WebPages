@@ -22,6 +22,8 @@ export function ChatView({ chat }: { chat: Chat }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastInput = useRef(0);
+  const stepUntil = useRef(0); // an arrow scroll is in progress
+  const spacer = useRef<HTMLDivElement>(null);
   const ourTop = useRef(0); // where we last scrolled to ourselves
   const limits = limitsFor(settings, chat.model);
   const d = effective(settings, chat);
@@ -60,26 +62,37 @@ export function ChatView({ chat }: { chat: Chat }) {
     if (!el) return;
     stick.current = true;
     setAway(false);
+    clearSpacer();
     el.scrollTop = el.scrollHeight;
     ourTop.current = el.scrollTop;
   };
 
-  /** Moves to the start of the previous or next message, relative to what is on screen. */
+  /**
+   * Moves to your previous or next message and puts it flush with the top of the chat area,
+   * so you see what you asked and the start of the reply.
+   */
   const step = (dir: -1 | 1) => {
     const el = scroller.current;
-    if (!el) return;
+    const pad = spacer.current;
+    if (!el || !pad) return;
     lastInput.current = Date.now();
     const top = el.getBoundingClientRect().top;
-    const items = Array.from(el.querySelectorAll<HTMLElement>('[data-msg]'));
+    const items = Array.from(el.querySelectorAll<HTMLElement>('[data-msg="user"]'));
     const offset = (n: HTMLElement) => n.getBoundingClientRect().top - top;
-    const target = dir < 0 ? [...items].reverse().find((n) => offset(n) < -8) : items.find((n) => offset(n) > 8);
-    if (dir < 0) {
-      stick.current = false;
-      setAway(true);
-    }
-    if (target) el.scrollTo({ top: el.scrollTop + offset(target) - 8, behavior: 'smooth' });
-    else if (dir > 0) jump();
-    else el.scrollTo({ top: 0, behavior: 'smooth' });
+    const target = dir < 0 ? [...items].reverse().find((n) => offset(n) < -2) : items.find((n) => offset(n) > 2);
+    if (!target && dir > 0) return jump();
+    stick.current = false;
+    setAway(true);
+    stepUntil.current = Date.now() + 1000;
+    if (!target) return el.scrollTo({ top: 0, behavior: 'smooth' });
+    const goal = el.scrollTop + offset(target);
+    // The last messages may be too short to reach the top, so add just enough room below them.
+    const content = el.scrollHeight - pad.offsetHeight;
+    pad.style.height = `${Math.max(0, Math.ceil(goal + el.clientHeight - content))}px`;
+    el.scrollTo({ top: goal, behavior: 'smooth' });
+  };
+  const clearSpacer = () => {
+    if (spacer.current) spacer.current.style.height = '0px';
   };
 
   const change = (patch: Partial<Chat>) => {
@@ -177,6 +190,13 @@ export function ChatView({ chat }: { chat: Chat }) {
         onKeyDown={(e) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && userIntent(true)}
         onScroll={(e) => {
           const el = e.currentTarget;
+          const extra = spacer.current?.offsetHeight ?? 0;
+          if (extra) {
+            // Extra room from the arrows: drop it once you are back above the real end.
+            const above = el.scrollHeight - extra - el.scrollTop - el.clientHeight;
+            if (Date.now() < stepUntil.current || above < NEAR_BOTTOM) return;
+            clearSpacer();
+          }
           // New text can make the page grow before this event arrives. Only a move upwards is the reader.
           if (stick.current && el.scrollTop >= ourTop.current - 2) {
             ourTop.current = Math.max(ourTop.current, el.scrollTop);
@@ -196,7 +216,7 @@ export function ChatView({ chat }: { chat: Chat }) {
             </p>
           )}
           {chat.messages.map((m, i) => (
-            <div key={m.id} data-msg>
+            <div key={m.id} data-msg={m.role}>
               {marks
                 .filter((k) => k.at === i)
                 .map((k, n) => (
@@ -216,6 +236,7 @@ export function ChatView({ chat }: { chat: Chat }) {
             </button>
           )}
         </div>
+        <div ref={spacer} aria-hidden />
       </div>
 
       <div className="column composer-wrap">
@@ -241,6 +262,7 @@ export function ChatView({ chat }: { chat: Chat }) {
           onSend={(t) => {
             stick.current = true;
             setAway(false);
+            clearSpacer();
             send(chat.id, t, attached);
             setImages([]);
           }}
