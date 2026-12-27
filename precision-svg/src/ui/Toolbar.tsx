@@ -20,6 +20,7 @@ export const TOOLS: { id: Tool; name: string; key: string; icon: string }[] = [
   { id: 'text', name: 'Text', key: 't', icon: 'M5 5h14M12 5v15M9 20h6' },
   { id: 'fill', name: 'Fill area', key: 'f', icon: 'M5 11l7-7 7 7-7 7zM20 15c2 3 2 5 0 5s-2-2 0-5z' },
   { id: 'trim', name: 'Trim', key: 'm', icon: 'M4 4l16 12M4 20L20 8M5 7v.1M5 17v.1' },
+  { id: 'extend', name: 'Extrude', key: 'q', icon: 'M4 5v14M8 12h13M17 8l4 4-4 4' },
   { id: 'fillet', name: 'Fillet', key: 'j', icon: 'M5 3v9c0 5 4 9 9 9h7' },
   { id: 'measure', name: 'Measure', key: 'd', icon: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2' },
 ];

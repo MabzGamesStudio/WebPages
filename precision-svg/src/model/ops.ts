@@ -1,6 +1,7 @@
 /** CAD-style editing operations that act on whole shapes. */
 import { Vec, add, sub, mul, dot, cross, norm, dist, angleOf, wrap } from '../geom/vec';
-import { SubPath, splitAt, nearest, startOf, endOf } from '../geom/segment';
+import { Seg, SubPath, splitAt, nearest, startOf, endOf, tangentAt } from '../geom/segment';
+import { simplify } from '../geom/clean';
 import { intersect } from '../geom/intersect';
 import { chain } from '../geom/region';
 import { translation, rotation as rotationM } from '../geom/matrix';
@@ -23,7 +24,12 @@ export function trim(target: Shape, others: Shape[], p: Vec): Shape[] | null {
   pieces.forEach((g, i) => { const d = nearest(g, p).d; if (d < best) { best = d; idx = i; } });
   // Grow the removed run across neighbours that meet at a joint with no cutter.
   const onCutter = (q: Vec) => cutters.some((c) => nearest(c, q).d < 1e-5);
-  const joined = (i: number, j: number) => dist(endOf(pieces[i]), startOf(pieces[j])) < 1e-6 && !onCutter(endOf(pieces[i]));
+  // Only continue along the same edge: a corner ends it, so one side of a rectangle can go alone.
+  const sameEdge = (a: Seg, b: Seg) => (a.k === 'C' && b.k === 'C'
+    ? dot(tangentAt(a, 1), tangentAt(b, 0)) > 0.9999
+    : simplify({ segs: [a, b], closed: false }).segs.length === 1);
+  const joined = (i: number, j: number) => dist(endOf(pieces[i]), startOf(pieces[j])) < 1e-6
+    && sameEdge(pieces[i], pieces[j]) && !onCutter(endOf(pieces[i]));
   const n = pieces.length, gone = new Set([idx]);
   for (let i = idx; ;) { const j = (i + 1) % n; if (gone.has(j) || !joined(i, j)) break; gone.add(j); i = j; }
   for (let i = idx; ;) { const j = (i - 1 + n) % n; if (gone.has(j) || !joined(j, i)) break; gone.add(j); i = j; }

@@ -62,6 +62,14 @@ export type Geometry =
   | {
       type: 'text'; p: Vec; text: string; font: string; size: number; weight: number; italic: boolean;
       spacing: number; anchor: 'start' | 'middle' | 'end'; rotation: number;
+      /** Line pitch as a multiple of size. */
+      lineHeight?: number;
+      /** Extra letter spacing for each line. */
+      tracking?: number[];
+      /** Extra space per letter gap: pairs[line][i] sits between characters i and i+1. */
+      pairs?: number[][];
+      /** The font's own kerning; on unless false. */
+      kerning?: boolean;
     };
 
 export type Shape = Base & Geometry;

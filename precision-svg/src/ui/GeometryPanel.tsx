@@ -3,7 +3,7 @@ import { Vec, v, deg, rad, dist, angleOf, polar, sub, add, mid } from '../geom/v
 import { Seg, length, arcThrough, line, cubic, arc, SubPath } from '../geom/segment';
 import { compile } from '../geom/expr';
 import type { Shape } from '../model/types';
-import { polygonVertices, toPathShape, createShape } from '../model/shapes';
+import { polygonVertices, toPathShape, createShape, lineHeightOf } from '../model/shapes';
 import * as store from '../model/store';
 import { NumberField, TextField, Select, Check, Prefix } from './fields';
 import { setSegment } from '../model/pathEdit';
@@ -171,6 +171,47 @@ function FunctionFields({ s, put }: { s: Of<'function'>; put: Put }) {
   );
 }
 
+/** Keep hand kerning for letter pairs that survive a text edit. */
+function keepPairs(before: string, after: string, pairs?: number[][]) {
+  if (!pairs) return pairs;
+  const old = before.split('\n').map((l) => [...l]);
+  return after.split('\n').map((l, n) => {
+    const chars = [...l];
+    return chars.slice(1).map((c, i) => (old[n]?.[i] === chars[i] && old[n]?.[i + 1] === c ? pairs[n]?.[i] ?? 0 : 0));
+  });
+}
+
+/** Spacing for each line, and for each pair of letters within it. */
+function LineKerning({ s, put }: { s: Of<'text'>; put: Put }) {
+  return (
+    <>
+      {s.text.split('\n').map((row, n) => {
+        const chars = [...row];
+        const setList = (list: number[], i: number, value: number, size: number) =>
+          Array.from({ length: Math.max(size, list.length) }, (_, j) => (j === i ? value : list[j] ?? 0));
+        const rows = s.text.split('\n').length;
+        return (
+          <details className="seg" key={n}>
+            <summary>Line {n + 1} kerning <em>{row.slice(0, 16)}</em></summary>
+            <div className="grid">
+              <NumberField k={`tracking.${n}`} step={0.25} label="Whole line" value={s.tracking?.[n] ?? 0}
+                onChange={(x) => put({ tracking: setList(s.tracking ?? [], n, x, rows) })} />
+              {chars.slice(0, 80).slice(1).map((c, i) => (
+                <NumberField key={i} k={`pairs.${n}.${i}`} step={0.25} label={`${chars[i]} | ${c}`} value={s.pairs?.[n]?.[i] ?? 0}
+                  onChange={(x) => {
+                    const pairs = Array.from({ length: rows }, (_, j) => s.pairs?.[j] ?? []);
+                    pairs[n] = setList(pairs[n], i, x, chars.length - 1);
+                    put({ pairs });
+                  }} />
+              ))}
+            </div>
+          </details>
+        );
+      })}
+    </>
+  );
+}
+
 function TextFields({ s, put }: { s: Of<'text'>; put: Put }) {
   const fontInput = useRef<HTMLInputElement>(null);
   /** Turn text into exact Bézier outlines using a font file the user supplies. */
@@ -179,16 +220,20 @@ function TextFields({ s, put }: { s: Of<'text'>; put: Put }) {
       const { parse } = await import('opentype.js');
       const font = parse(await file.arrayBuffer());
       const scale = s.size / font.unitsPerEm;
-      const glyphs = font.stringToGlyphs(s.text);
-      const advance = (i: number) => (glyphs[i].advanceWidth ?? 0) * scale
-        + (i < glyphs.length - 1 ? font.getKerningValue(glyphs[i], glyphs[i + 1]) * scale + s.spacing : 0);
-      const width = glyphs.reduce((n, _, i) => n + advance(i), 0);
-      let x = s.p.x - (s.anchor === 'middle' ? width / 2 : s.anchor === 'end' ? width : 0);
       const paths: SubPath[] = [];
+      s.text.split('\n').forEach((row, n) => {
+      const glyphs = font.stringToGlyphs(row);
+      const advance = (i: number) => (glyphs[i].advanceWidth ?? 0) * scale
+        + (i < glyphs.length - 1
+          ? (s.kerning === false ? 0 : font.getKerningValue(glyphs[i], glyphs[i + 1]) * scale) + s.spacing + (s.tracking?.[n] ?? 0) + (s.pairs?.[n]?.[i] ?? 0)
+          : 0);
+      const width = glyphs.reduce((sum, _, i) => sum + advance(i), 0);
+      let x = s.p.x - (s.anchor === 'middle' ? width / 2 : s.anchor === 'end' ? width : 0);
+      const y = s.p.y + n * lineHeightOf(s);
       glyphs.forEach((glyph, i) => {
         let segs: Seg[] = [], cur = v(0, 0), start = v(0, 0);
         const flush = () => { if (segs.length) paths.push({ segs, closed: true }); segs = []; };
-        for (const c of glyph.getPath(x, s.p.y, s.size).commands) {
+        for (const c of glyph.getPath(x, y, s.size).commands) {
           if (c.type === 'M') { flush(); cur = start = v(c.x, c.y); }
           else if (c.type === 'L') { const p = v(c.x, c.y); if (dist(cur, p) > 1e-9) segs.push(line(cur, p)); cur = p; }
           else if (c.type === 'Q') {
@@ -200,6 +245,7 @@ function TextFields({ s, put }: { s: Of<'text'>; put: Put }) {
         }
         flush();
         x += advance(i);
+      });
       });
       if (!paths.length) throw new Error('empty');
       const made = createShape({ type: 'path', paths }, { fills: s.fills, stroke: s.stroke });
@@ -213,7 +259,7 @@ function TextFields({ s, put }: { s: Of<'text'>; put: Put }) {
   };
   return (
     <>
-      <TextField k="text" label="Text" value={s.text} multiline onChange={(text) => put({ text: text.replace(/\n/g, ' ') })} />
+      <TextField k="text" label="Text (Enter for a new line)" value={s.text} multiline onChange={(text) => put({ text, pairs: keepPairs(s.text, text, s.pairs) })} />
       <TextField k="font" label="Font family" value={s.font} onChange={(font) => put({ font })} />
       <Select label="Quick font" value="" onChange={(font) => font && put({ font })} options={[
         ['', 'Choose…'], ['Helvetica, Arial, sans-serif', 'Helvetica'], ['Georgia, serif', 'Georgia'], ["'Times New Roman', serif", 'Times'],
@@ -223,7 +269,10 @@ function TextFields({ s, put }: { s: Of<'text'>; put: Put }) {
       <NumberField k="size" label="Size" min={0.1} value={s.size} onChange={(size) => put({ size })} />
       <NumberField k="weight" label="Weight" min={100} max={900} value={s.weight} onChange={(w) => put({ weight: Math.round(w / 100) * 100 })} />
       <NumberField k="spacing" label="Letter spacing" value={s.spacing} onChange={(spacing) => put({ spacing })} />
+      <NumberField k="lineHeight" step={0.01} label="Line spacing" unit="× size" min={0.1} value={s.lineHeight ?? 1.2} onChange={(lineHeight) => put({ lineHeight })} />
       <NumberField k="rotation" label="Rotation" unit="°" value={s.rotation} onChange={(rotation) => put({ rotation })} />
+      <Check k="kerning" label="Font kerning" checked={s.kerning !== false} onChange={(kerning) => put({ kerning })} />
+      <LineKerning s={s} put={put} />
       <Select k="anchor" label="Align" value={s.anchor} onChange={(anchor) => put({ anchor })} options={[['start', 'Left'], ['middle', 'Center'], ['end', 'Right']]} />
       <Check k="italic" label="Italic" checked={s.italic} onChange={(italic) => put({ italic })} />
       <button className="wide" onClick={() => fontInput.current?.click()}>Convert to outlines (choose font file)…</button>

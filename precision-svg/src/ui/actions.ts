@@ -1,9 +1,9 @@
 /** Commands shared by buttons and keyboard shortcuts. */
-import { v, rad, Vec } from '../geom/vec';
-import { unionBox, Box } from '../geom/segment';
+import { v, rad, lerp, Vec } from '../geom/vec';
+import { unionBox, Box, Seg, cubic, ellipseCubics } from '../geom/segment';
 import { Matrix, translation, rotation, scaling, mirror } from '../geom/matrix';
 import type { Shape } from '../model/types';
-import { shapeBox, transformShape, scaledStroke, toPaths, createShape } from '../model/shapes';
+import { shapeBox, transformShape, scaledStroke, toPaths, createShape, toPathShape } from '../model/shapes';
 import { cloneShapes } from '../model/fills';
 import { booleanOp, BooleanKind } from '../geom/boolean';
 import { offsetPaths, OffsetJoin } from '../geom/offset';
@@ -150,4 +150,18 @@ export function offset(distance: number, join: OffsetJoin) {
   if (!made.length) return store.notify('Nothing to offset: the distance collapses the shape, or it is text.');
   store.addShapes(made);
   store.notify('Offset copy added.');
+}
+
+/** Turn every edge into a cubic so it gains draggable handles. */
+export function toBezier() {
+  const curve = (g: Seg): Seg[] => (g.k === 'C' ? [g]
+    : g.k === 'A' ? ellipseCubics(g.c, g.r, g.r, 0, g.a0, g.da)
+      : [cubic(g.a, lerp(g.a, g.b, 1 / 3), lerp(g.a, g.b, 2 / 3), g.b)]);
+  const list = editable().filter((s) => s.type !== 'text' && s.type !== 'xline');
+  if (!list.length) return;
+  const made = list.map((s) => {
+    const path = toPathShape(s) as Extract<Shape, { type: 'path' }>;
+    return { ...path, paths: path.paths.map((p) => ({ ...p, segs: p.segs.flatMap(curve) })) };
+  });
+  store.replaceShapes(list.map((s) => s.id), made);
 }

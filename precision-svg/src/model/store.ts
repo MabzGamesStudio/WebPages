@@ -7,7 +7,7 @@ import type { Vec } from '../geom/vec';
 
 export type Tool =
   | 'select' | 'pan' | 'line' | 'polyline' | 'xline' | 'circle' | 'circle3' | 'arc' | 'arc3' | 'ellipse' | 'rect'
-  | 'polygon' | 'star' | 'bezier' | 'function' | 'text' | 'fill' | 'trim' | 'fillet' | 'measure';
+  | 'polygon' | 'star' | 'bezier' | 'function' | 'text' | 'fill' | 'trim' | 'extend' | 'fillet' | 'measure';
 
 export interface Settings {
   gridVisible: boolean; gridSize: number; gridMajor: number; gridSnap: boolean;

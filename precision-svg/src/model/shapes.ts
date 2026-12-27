@@ -132,17 +132,51 @@ const measurer = typeof document !== 'undefined' ? document.createElement('canva
 export const fontString = (s: Extract<Geometry, { type: 'text' }>) =>
   `${s.italic ? 'italic ' : ''}${s.weight} ${s.size}px ${s.font}`;
 
-export function textWidth(s: Extract<Geometry, { type: 'text' }>): number {
-  const extra = s.spacing * Math.max(0, [...s.text].length - 1);
-  if (!measurer) return s.text.length * s.size * 0.6 + extra;
-  measurer.font = fontString(s);
-  return measurer.measureText(s.text).width + extra;
+type TextShape = Extract<Geometry, { type: 'text' }>;
+export interface TextLine {
+  chars: string[];
+  /** Left edge and baseline, relative to the anchor point. */
+  x: number; y: number; width: number;
+  spacing: number;
+  /** Extra space before each character (index 0 is always 0). */
+  gaps: number[];
+  /** Character start positions from the line's left edge; null when one fillText will do. */
+  at: number[] | null;
 }
 
-export function textCorners(s: Extract<Geometry, { type: 'text' }>): Vec[] {
-  const w = textWidth(s), x = s.p.x - (s.anchor === 'middle' ? w / 2 : s.anchor === 'end' ? w : 0);
-  return [v(x, s.p.y - s.size * 0.8), v(x + w, s.p.y - s.size * 0.8), v(x + w, s.p.y + s.size * 0.2), v(x, s.p.y + s.size * 0.2)]
-    .map((p) => rotate(p, s.p, rad(s.rotation)));
+export const lineHeightOf = (s: TextShape) => s.size * (s.lineHeight ?? 1.2);
+
+export function textLayout(s: TextShape): TextLine[] {
+  if (measurer) {
+    measurer.font = fontString(s);
+    measurer.fontKerning = s.kerning === false ? 'none' : 'normal';
+  }
+  const measure = (t: string) => (measurer ? measurer.measureText(t).width : [...t].length * s.size * 0.6);
+  return s.text.split('\n').map((raw, n) => {
+    const chars = [...raw];
+    const spacing = s.spacing + (s.tracking?.[n] ?? 0);
+    const gaps = chars.map((_, i) => (i ? s.pairs?.[n]?.[i - 1] ?? 0 : 0));
+    const total = gaps.reduce((a, b) => a + b, 0);
+    const width = measure(raw) + spacing * Math.max(0, chars.length - 1) + total;
+    let extra = 0;
+    const at = gaps.some(Boolean) ? chars.map((_, i) => {
+      extra += gaps[i];
+      return measure(chars.slice(0, i).join('')) + spacing * i + extra;
+    }) : null;
+    const x = s.anchor === 'middle' ? -width / 2 : s.anchor === 'end' ? -width : 0;
+    return { chars, x, y: n * lineHeightOf(s), width, spacing, gaps, at };
+  });
+}
+
+/** Bounds of all lines, relative to the anchor. */
+export function textExtent(s: TextShape): Box {
+  const lines = textLayout(s);
+  return boxOf(lines.flatMap((l) => [v(l.x, l.y - s.size * 0.8), v(l.x + l.width, l.y + s.size * 0.2)]));
+}
+
+export function textCorners(s: TextShape): Vec[] {
+  const b = textExtent(s);
+  return [v(b.x0, b.y0), v(b.x1, b.y0), v(b.x1, b.y1), v(b.x0, b.y1)].map((p) => rotate(add(s.p, p), s.p, rad(s.rotation)));
 }
 
 export function shapeBox(s: Shape): Box | null {
@@ -211,7 +245,8 @@ export function transformShape(s: Shape, m: Matrix): Shape {
       break;
     case 'text':
       // Text cannot be skewed or mirrored here; scale and rotate it about its anchor.
-      return { ...s, p: pt(s.p), size: s.size * k, spacing: s.spacing * k, rotation: flip ? s.rotation : s.rotation + turn };
+      return { ...s, p: pt(s.p), size: s.size * k, spacing: s.spacing * k,
+        tracking: s.tracking?.map((n) => n * k), pairs: s.pairs?.map((l) => l.map((n) => n * k)), rotation: flip ? s.rotation : s.rotation + turn };
     case 'path': return { ...s, paths: mapPaths(s.paths, m) };
   }
   return asPath(s, mapPaths(toPaths(s), m));

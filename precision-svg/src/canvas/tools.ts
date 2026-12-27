@@ -29,7 +29,8 @@ export const HINTS: Record<Tool, string> = {
   rect: 'Rectangle: corner, then opposite corner (or @width,height).',
   polygon: 'Polygon: center, then a vertex. Set side count above.',
   star: 'Star: center, then a tip. Set point count above.',
-  bezier: 'Bézier: click for corners, drag for smooth nodes. Enter finishes; click first node to close.',
+  bezier: 'Bézier: click or drag to add nodes; drag a handle or node to adjust. Enter finishes; click the first node to close.',
+  extend: 'Extrude: click a line end, arc end or straight side, then the point or curve to reach. Click it twice for the next intersection.',
   function: 'Click to place a function plot origin, then edit the formula in Properties.',
   text: 'Click to place text, then edit it in Properties.',
   fill: 'Click inside any enclosed region to create a filled shape.',
@@ -49,13 +50,23 @@ export function setTool(tool: Tool) {
 export const lastPoint = (): Vec | null =>
   draft.nodes.length ? draft.nodes[draft.nodes.length - 1].p : draft.points[draft.points.length - 1] ?? null;
 
+/** Outgoing handle of a node. Clicked nodes get a smooth one from their neighbours. */
+export function handleOf(nodes: Node[], i: number, closed = false): Vec {
+  const n = nodes.length, node = nodes[i];
+  if (node.h) return node.h;
+  const prev = nodes[i - 1] ?? (closed ? nodes[n - 1] : null), next = nodes[i + 1] ?? (closed ? nodes[0] : null);
+  if (prev && next) return v((next.p.x - prev.p.x) / 6, (next.p.y - prev.p.y) / 6);
+  if (next) return v((next.p.x - node.p.x) / 3, (next.p.y - node.p.y) / 3);
+  if (prev) return v((node.p.x - prev.p.x) / 3, (node.p.y - prev.p.y) / 3);
+  return v(0, 0);
+}
+
 function bezierPath(nodes: Node[], closed: boolean): SubPath {
   const segs: Seg[] = [];
   const n = nodes.length;
   for (let i = 0; i < (closed ? n : n - 1); i++) {
-    const a = nodes[i], b = nodes[(i + 1) % n];
-    const c1 = a.h ? add(a.p, a.h) : a.p, c2 = b.h ? sub(b.p, b.h) : b.p;
-    segs.push(!a.h && !b.h ? line(a.p, b.p) : cubic(a.p, c1, c2, b.p));
+    const j = (i + 1) % n, a = nodes[i], b = nodes[j];
+    segs.push(cubic(a.p, add(a.p, handleOf(nodes, i, closed)), sub(b.p, handleOf(nodes, j, closed)), b.p));
   }
   return { segs, closed };
 }
@@ -158,7 +169,9 @@ export function finish(close = false) {
     emit({ type: 'path', paths: [{ segs, closed: close }] });
     reset();
   } else if (tool === 'bezier' && draft.nodes.length > 1) {
-    emit({ type: 'path', paths: [bezierPath(draft.nodes, close)] });
+    // Hand straight over to Select so the handles are there to adjust.
+    store.addShapes([make({ type: 'path', paths: [bezierPath(draft.nodes, close)] })]);
+    store.set({ tool: 'select', message: 'Drag the round handles to shape the curve. Alt moves one side alone.' });
     reset();
   }
   store.set({});

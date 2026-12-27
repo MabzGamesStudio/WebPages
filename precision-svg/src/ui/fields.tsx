@@ -89,7 +89,8 @@ function DraftInput({ value, onCommit, step, label, multiline, disabled }: Draft
     onChange: (e: { target: { value: string } }) => setText(e.target.value),
     onBlur: done,
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !(multiline && e.shiftKey)) { e.preventDefault(); done(); }
+      // Multi-line fields keep Enter for new lines; Ctrl/⌘+Enter applies.
+      if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); }
       if (e.key === 'Escape') { setText(null); setBad(false); }
       if (step && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault();
@@ -98,7 +99,7 @@ function DraftInput({ value, onCommit, step, label, multiline, disabled }: Draft
       }
     },
   };
-  return multiline ? <textarea rows={2} {...props} /> : <input inputMode="text" {...props} />;
+  return multiline ? <textarea rows={Math.min(8, Math.max(3, (text ?? value).split('\n').length + 1))} {...props} /> : <input inputMode="text" {...props} />;
 }
 
 /** Drag a label left or right to change its number; the whole drag is one undo step. */

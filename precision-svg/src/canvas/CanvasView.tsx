@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Vec, v, sub, dist, mid, deg, angleOf, add } from '../geom/vec';
-import { bbox, nearest, boxOf } from '../geom/segment';
+import { Seg, bbox, nearest, boxOf } from '../geom/segment';
 import { intersect } from '../geom/intersect';
 import { translation } from '../geom/matrix';
 import * as store from '../model/store';
@@ -8,9 +8,10 @@ import type { State } from '../model/store';
 import type { Shape } from '../model/types';
 import { createShape, hitShape, keyPoints, shapeBox, toPaths, transformShape } from '../model/shapes';
 import { fillet, trim } from '../model/ops';
-import { makeRegion } from '../model/fills';
+import { makeRegion, isLinked } from '../model/fills';
+import { extrude, pickHandle, handleSeg, Handle } from '../model/extend';
 import { fmt } from '../io/svgExport';
-import { drawShape } from './render';
+import { drawShape, trace } from './render';
 import { snap, Snap } from './snap';
 import { gripsFor, Grip } from './grips';
 import * as tools from './tools';
@@ -24,7 +25,9 @@ type Drag =
   | { kind: 'grip'; grip: Grip; id: string; screen: Vec; active: boolean }
   | { kind: 'box'; start: Vec; end: Vec; additive: boolean }
   | { kind: 'draw'; screen: Vec; firstPoint: boolean }
-  | { kind: 'node'; screen: Vec };
+  | { kind: 'node'; screen: Vec }
+  | { kind: 'tune'; index: number; part: 'node' | 'out' | 'in' }
+  | { kind: 'extend'; screen: Vec; picked: boolean };
 
 export default function CanvasView() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -38,6 +41,8 @@ export default function CanvasView() {
     let shift = false;
     let frame = 0;
     let filletFirst: { id: string; p: Vec } | null = null;
+    let grab: { id: string; handle: Handle; at: Vec } | null = null;
+    let ghost: Shape | null = null;
     const pointers = new Map<number, Vec>();
     let pinch: { d: number; c: Vec } | null = null;
 
@@ -72,6 +77,56 @@ export default function CanvasView() {
     const drawingSnap = (screen: Vec, e?: { altKey: boolean }) => {
       const s = store.get();
       return snap(s, toWorld(screen, s), { from: tools.lastPoint(), constrain: shift, free: e?.altKey });
+    };
+
+    /** Topmost object whose outline is under the pointer; fills are never edit targets. */
+    const edge = (p: Vec, s: State, skip?: string) => {
+      const tol = 9 / s.view.zoom;
+      let found: { shape: Shape; seg: Seg; d: number } | null = null;
+      for (let i = s.doc.shapes.length - 1; i >= 0; i--) {
+        const shape = s.doc.shapes[i];
+        if (!shape.visible || shape.id === skip || isLinked(shape) || shape.name === 'Region') continue;
+        for (const path of toPaths(shape)) for (const seg of path.segs) {
+          const d = nearest(seg, p).d;
+          if (d <= tol && (!found || d < found.d - 1e-9)) found = { shape, seg, d };
+        }
+      }
+      return found;
+    };
+
+    // ---- extrude ----------------------------------------------------------
+    const extrudeAt = (screen: Vec, e: { altKey: boolean }) => {
+      const s = store.get();
+      const shape = s.doc.shapes.find((x) => x.id === grab?.id);
+      if (!grab || !shape) return null;
+      const world = toWorld(screen, s);
+      const found = snap(s, world, { exclude: [shape.id], free: e.altKey });
+      const under = edge(world, s, shape.id);
+      // Characteristic points win; otherwise a curve under the pointer is the thing to reach.
+      const exact = !['nearest', 'grid', 'none'].includes(found.kind);
+      const target = !exact && under ? { p: world, curve: under.seg } : { p: found.p };
+      marker = !exact && under ? { p: nearest(under.seg, world).p, kind: 'nearest' } : found;
+      return { shape, next: extrude(shape, grab.handle, target, []) };
+    };
+    const startExtrude = (p: Vec) => {
+      const s = store.get();
+      const found = edge(p, s);
+      const handle = found && !found.shape.locked ? pickHandle(found.shape, p) : null;
+      if (!found || !handle) return store.notify('Click a line, an arc, or a straight side of a rectangle or path.');
+      grab = { id: found.shape.id, handle, at: p };
+      store.set({ selection: [found.shape.id], message: 'Now click the point or curve to reach, or click the same spot for the next intersection.' });
+    };
+    const finishExtrude = (screen: Vec, e: { altKey: boolean }) => {
+      const s = store.get();
+      let result = extrudeAt(screen, e);
+      if (grab && result && dist(toScreen(grab.at, s), screen) < 8) {
+        const others = s.doc.shapes.filter((x) => x.visible && x.id !== grab!.id && !isLinked(x) && x.name !== 'Region' && x.type !== 'text')
+          .flatMap((x) => toPaths(x).flatMap((q) => q.segs));
+        result = { shape: result.shape, next: extrude(result.shape, grab.handle, null, others) };
+      }
+      if (!result?.next) return store.notify('That target cannot be reached from there. Try another, or press Esc.');
+      grab = null; ghost = null; marker = null;
+      if (store.replaceShapes([result.shape.id], [result.next])) store.notify('Extruded.');
     };
 
     // ---- painting -------------------------------------------------------
@@ -139,6 +194,14 @@ export default function CanvasView() {
         const ghost = { ...shape, construction: false, opacity: 1, fills: [], stroke: { ...shape.stroke, enabled: true, color: '#2563eb', width: 1.5 * px, opacity: 1, dash: '' } } as Shape;
         drawShape(ctx, ghost, false, px, extent);
       }
+      if (s.tool !== 'extend') { grab = null; ghost = null; }
+      if (grab) {
+        const { seg, point } = handleSeg(grab.handle);
+        ctx.beginPath(); trace(ctx, [{ segs: [seg], closed: false }]);
+        ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 3 * px; ctx.setLineDash([]); ctx.stroke();
+        if (point) { ctx.beginPath(); ctx.arc(point.x, point.y, 6 * px, 0, Math.PI * 2); ctx.fillStyle = '#ea580c'; ctx.fill(); }
+        if (ghost) drawShape(ctx, { ...ghost, construction: false, opacity: 1, fills: [], stroke: { ...ghost.stroke, enabled: true, color: '#ea580c', width: 1.5 * px, opacity: 1, dash: `${6 * px} ${4 * px}` } } as Shape, false, px, extent);
+      }
       // Drafts.
       for (const p of tools.previews(s.cursor))
         drawShape(ctx, { ...p, construction: false, stroke: { ...p.stroke, enabled: true, color: '#2563eb', width: 1.5 * px, dash: '' } }, false, px, extent);
@@ -156,20 +219,22 @@ export default function CanvasView() {
         if (g.anchor) {
           const a = toScreen(g.anchor, s);
           ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(p.x, p.y);
-          ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 1.25; ctx.setLineDash([]); ctx.stroke();
         }
-        dot(p, 4, g.kind === 'move' ? '#2563eb' : '#ffffff', '#2563eb', g.kind !== 'handle');
+        if (g.kind === 'handle') dot(p, 5, '#fff7ed', '#ea580c', false);
+        else dot(p, 4, g.kind === 'move' ? '#2563eb' : '#ffffff');
       }
-      for (const n of tools.draft.nodes) {
+      tools.draft.nodes.forEach((n, index) => {
         const p = toScreen(n.p, s);
-        if (n.h) {
-          const a = toScreen(add(n.p, n.h), s), b = toScreen(sub(n.p, n.h), s);
-          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-          ctx.strokeStyle = '#93c5fd'; ctx.stroke();
-          dot(a, 3, '#fff', '#2563eb', false); dot(b, 3, '#fff', '#2563eb', false);
+        const h = tools.handleOf(tools.draft.nodes, index);
+        if (tools.draft.nodes.length > 1 || n.h) {
+          const out = toScreen(add(n.p, h), s), back = toScreen(sub(n.p, h), s);
+          ctx.beginPath(); ctx.moveTo(out.x, out.y); ctx.lineTo(back.x, back.y);
+          ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 1.25; ctx.setLineDash([]); ctx.stroke();
+          dot(out, 5, '#fff7ed', '#ea580c', false); dot(back, 5, '#fff7ed', '#ea580c', false);
         }
         dot(p, 4, '#fff');
-      }
+      });
       for (const q of tools.draft.points) dot(toScreen(q, s), 3, '#2563eb', '#2563eb', false);
 
       const label = (text: string, at: Vec) => {
@@ -200,7 +265,7 @@ export default function CanvasView() {
       }
 
       // Snap marker: a different glyph per snap type, as in CAD.
-      if (marker && marker.kind !== 'none' && (s.tool !== 'select' || drag?.kind === 'move' || drag?.kind === 'grip') && s.tool !== 'pan') {
+      if (marker && marker.kind !== 'none' && (s.tool !== 'select' || drag?.kind === 'move' || drag?.kind === 'grip') && (s.tool !== 'extend' || grab) && s.tool !== 'pan') {
         const p = toScreen(marker.p, s), r = 6;
         ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 2; ctx.setLineDash([]);
         ctx.beginPath();
@@ -280,9 +345,9 @@ export default function CanvasView() {
 
     const doTrim = (p: Vec) => {
       const s = store.get();
-      const target = hit(p, s);
-      if (!target) return;
-      const made = trim(target, s.doc.shapes.filter((x) => x.id !== target.id && x.visible && x.name !== 'Region'), p);
+      const target = edge(p, s)?.shape;
+      if (!target || target.locked) return;
+      const made = trim(target, s.doc.shapes.filter((x) => x.id !== target.id && x.visible && !isLinked(x) && x.name !== 'Region'), p);
       if (made) store.replaceShapes([target.id], made, []);
     };
 
@@ -319,7 +384,7 @@ export default function CanvasView() {
       const s = store.get();
       const world = toWorld(screen, s);
       if (e.button === 1 || spaceDown || s.tool === 'pan') { drag = { kind: 'pan', start: screen, view: v(s.view.x, s.view.y) }; return; }
-      if (e.button === 2) { tools.finish(); tools.reset(); filletFirst = null; store.set({}); return; }
+      if (e.button === 2) { tools.finish(); tools.reset(); filletFirst = null; grab = null; ghost = null; store.set({}); return; }
       if (s.tool === 'select') {
         const reach = e.pointerType === 'touch' ? 18 : 8;
         const grip = activeGrips(s).find(({ g }) => dist(toScreen(g.p, s), screen) <= reach);
@@ -340,6 +405,23 @@ export default function CanvasView() {
           drag = { kind: 'pan', start: screen, view: v(s.view.x, s.view.y), tapDeselect: true };
         } else drag = { kind: 'box', start: screen, end: screen, additive: e.shiftKey };
         return;
+      }
+      if (s.tool === 'extend') {
+        const fresh = !grab;
+        if (fresh) startExtrude(world);
+        if (grab) drag = { kind: 'extend', screen, picked: fresh };
+        return;
+      }
+      if (s.tool === 'bezier') {
+        // Grab an existing handle or node before adding another.
+        const nodes = tools.draft.nodes, reach = e.pointerType === 'touch' ? 18 : 8;
+        for (let i = nodes.length - 1; i >= 0; i--) {
+          const h = tools.handleOf(nodes, i);
+          const part = dist(toScreen(add(nodes[i].p, h), s), screen) <= reach ? 'out'
+            : dist(toScreen(sub(nodes[i].p, h), s), screen) <= reach ? 'in'
+              : i > 0 && dist(toScreen(nodes[i].p, s), screen) <= reach ? 'node' : null;
+          if (part && (nodes.length > 1 || nodes[i].h)) { drag = { kind: 'tune', index: i, part }; return; }
+        }
       }
       if (s.tool === 'fill' || s.tool === 'trim' || s.tool === 'fillet') { drag = { kind: 'draw', screen, firstPoint: false }; return; }
       marker = drawingSnap(screen, e);
@@ -391,10 +473,24 @@ export default function CanvasView() {
           store.preview({ ...s.doc, shapes: s.doc.shapes.map((x) => moved.get(x.id) ?? x) });
         } else {
           marker = snap(s, world, { exclude: [d.id], free: e.altKey, constrain: shift && !!d.grip.anchor, from: d.grip.anchor });
-          const next = d.grip.drag(marker.p);
+          const next = d.grip.drag(marker.p, e.altKey);
           store.preview({ ...s.doc, shapes: s.doc.shapes.map((x) => (x.id === d.id ? next : x)) });
         }
         store.set({ cursor: marker.p });
+        return;
+      }
+      if (drag?.kind === 'tune') {
+        const node = tools.draft.nodes[drag.index];
+        const to = snap(s, world, { free: e.altKey }).p;
+        if (drag.part === 'node') node.p = to;
+        else node.h = drag.part === 'out' ? sub(to, node.p) : sub(node.p, to);
+        store.set({ cursor: null });
+        return;
+      }
+      if (s.tool === 'extend') {
+        marker = null;
+        ghost = grab ? extrudeAt(screen, e)?.next ?? null : null;
+        store.set({ cursor: world });
         return;
       }
       if (drag?.kind === 'node') {
@@ -445,6 +541,8 @@ export default function CanvasView() {
         }).map((x) => x.id);
         store.set({ selection: d.additive ? [...new Set([...s.selection, ...picked])] : picked });
       }
+      // Either a second click, or one press-drag-release from the edge to the target.
+      if (d.kind === 'extend' && (!d.picked || dist(screen, d.screen) > 12)) finishExtrude(screen, e);
       if (d.kind === 'draw') {
         const world = toWorld(screen, s);
         if (s.tool === 'fill') bucket(world);
@@ -489,6 +587,7 @@ export default function CanvasView() {
       if (e.code === 'Space' && !typing) { spaceDown = e.type === 'keydown'; if (spaceDown) e.preventDefault(); }
       if (e.type === 'keydown' && e.key === 'Escape') {
         filletFirst = null;
+        grab = null; ghost = null;
         if (drag?.kind === 'move' || drag?.kind === 'grip') { store.cancelGesture(); drag = null; }
       }
     };

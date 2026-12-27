@@ -19,7 +19,9 @@ A CAD-style 2D vector editor for logo geometry. React, TypeScript, SCSS and HTML
 - Snaps: endpoint, midpoint, centre, quadrant, intersection, tangent, perpendicular, on-curve, grid, angle
 - Fill area (any enclosed region, holes included); fills follow their boundary when it changes
 - Union, subtract, intersect, exclude; offset curves and outlines with round or sharp corners
-- Trim, fillet, join, explode
+- Trim (single edges or pieces between intersections), extrude (line ends, arc ends, straight sides), fillet, join, explode
+- Bézier nodes with draggable handles; any shape can be converted to Béziers
+- Multi-line text with line spacing, per-line spacing and per-letter-pair kerning
 - Move, rotate, scale, mirror, linear and polar arrays, align, distribute
 - Stacked fill layers, linear and radial multi-stop gradients, stroke width, caps, joins, dashes
 - Construction geometry, layers (hide, lock, reorder), undo/redo, autosave

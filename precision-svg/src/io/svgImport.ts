@@ -138,8 +138,22 @@ export function importSVG(text: string): Doc {
       try { paths = parsePath(el.getAttribute('d') ?? ''); } catch { /* skip malformed path */ }
       if (paths.length) g = { type: 'path', paths };
     } else if (tag === 'text') {
+      const spans = [...el.children].filter((c) => c.localName === 'tspan');
+      // Each tspan with its own baseline is a line.
+      const rows = spans.length && spans.every((c) => c.hasAttribute('y') || c.hasAttribute('dy')) ? spans : null;
+      const size = parseFloat(style['font-size'] ?? '16');
+      let baseline = n('y');
+      const ys = rows?.map((c) => (baseline = c.hasAttribute('y') ? parseFloat(c.getAttribute('y')!) : baseline + parseFloat(c.getAttribute('dy')!)));
+      const global = parseFloat(style['letter-spacing'] ?? '0') || 0;
+      const extra = (rows ?? []).map((c) => (parseFloat(c.getAttribute('letter-spacing') ?? '') || global) - global);
+      const gaps = (rows ?? spans.slice(0, 1)).map((c) => (c.getAttribute('dx') ?? '').split(/[\s,]+/).filter(Boolean).slice(1).map(Number));
       g = {
-        type: 'text', p: v(n('x'), n('y')), text: el.textContent?.trim() ?? '', font: style['font-family'] ?? 'sans-serif',
+        type: 'text', p: v(n('x'), ys?.[0] ?? n('y')),
+        text: rows ? rows.map((c) => c.textContent ?? '').join('\n') : el.textContent?.trim() ?? '',
+        ...(ys && ys.length > 1 && { lineHeight: (ys[ys.length - 1] - ys[0]) / (ys.length - 1) / size }),
+        ...(extra.some(Boolean) && { tracking: extra }),
+        ...(gaps.some((x) => x.length) && { pairs: gaps }),
+        ...(el.getAttribute('font-kerning') === 'none' && { kerning: false }), font: style['font-family'] ?? 'sans-serif',
         size: parseFloat(style['font-size'] ?? '16'), weight: style['font-weight'] === 'bold' ? 700 : parseInt(style['font-weight'] ?? '400') || 400,
         italic: style['font-style'] === 'italic', spacing: parseFloat(style['letter-spacing'] ?? '0') || 0,
         anchor: (style['text-anchor'] as 'start') ?? 'start', rotation: 0,

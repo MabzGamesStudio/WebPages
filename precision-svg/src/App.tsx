@@ -20,6 +20,8 @@ const SHORTCUTS: [string, string][] = [
   ['Arrows, Shift+Arrows', 'Nudge by 1 or by grid size'], ['[ and ]', 'Lower, raise'], ['0 / Z', 'Fit artboard / fit selection'],
   ['G / S / O / X', 'Grid, grid snap, object snap, construction mode'], ['Box select', 'Left→right: fully inside. Right→left: touching.'],
   ['Fill area', 'Fills follow their boundary objects; reshaping or moving a fill by itself detaches it'],
+  ['Extrude (Q)', 'Click a line or arc end, or a straight side, then a point or curve. Click the same spot twice for the next intersection.'],
+  ['Trim (M)', 'Removes one edge, or the piece between intersections'], ['Text', 'Enter adds a line; click outside or Ctrl/⌘+Enter to apply'],
   ['Angles', 'Degrees, clockwise from the +X axis (SVG coordinates, +Y down).'],
 ];
 

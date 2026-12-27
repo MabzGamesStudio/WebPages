@@ -195,6 +195,7 @@ export default function Inspector() {
         <button onClick={() => act.reorder('back')}>To back</button>
         <button onClick={act.joinSelected} disabled={shapes.length < 2}>Join</button>
         <button onClick={act.explodeSelected}>Explode</button>
+        <button className="wide" onClick={act.toBezier}>Convert to Bézier (add handles)</button>
       </Section>
       <Arrange shapes={shapes} />
       <StylePanel fills={first.fills} stroke={first.stroke}

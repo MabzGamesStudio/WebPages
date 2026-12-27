@@ -1,11 +1,11 @@
 /** Drag handles. Each grip knows how to rebuild its shape when moved. */
-import { Vec, v, add, sub, mid, dist, deg, rad, angleOf, polar, rotate, wrap } from '../geom/vec';
+import { Vec, v, add, sub, mul, len, mid, dist, deg, rad, angleOf, polar, rotate, wrap } from '../geom/vec';
 import { Seg, startOf, endOf, pointAt, arcThrough, line, cubic } from '../geom/segment';
 import { translation } from '../geom/matrix';
 import type { Shape } from '../model/types';
 import { polygonVertices, rectCorners, transformShape } from '../model/shapes';
 
-export interface Grip { p: Vec; kind: 'point' | 'move' | 'handle'; anchor?: Vec; drag: (to: Vec) => Shape }
+export interface Grip { p: Vec; kind: 'point' | 'move' | 'handle'; anchor?: Vec; drag: (to: Vec, alone?: boolean) => Shape }
 
 type PathShape = Extract<Shape, { type: 'path' }>;
 
@@ -29,6 +29,22 @@ function pathGrips(s: PathShape): Grip[] {
   const replace = (i: number, j: number, g: Seg): PathShape => ({
     ...s, paths: s.paths.map((path, a) => (a !== i ? path : { ...path, segs: path.segs.map((x, b) => (b === j ? g : x)) })),
   });
+  /** Move a Bézier handle; its partner across a smooth node swings with it unless `alone`. */
+  const moveHandle = (i: number, j: number, which: 'p1' | 'p2', to: Vec, alone?: boolean): PathShape => {
+    const path = s.paths[i], g = path.segs[j] as Extract<Seg, { k: 'C' }>;
+    const moved = replace(i, j, { ...g, [which]: to });
+    const n = path.segs.length, k = which === 'p1' ? j - 1 : j + 1;
+    const index = path.closed ? (k + n) % n : k;
+    const other = path.segs[index];
+    if (alone || index === j || other?.k !== 'C') return moved;
+    const node = which === 'p1' ? g.p0 : g.p3;
+    const key = which === 'p1' ? 'p2' : 'p1';
+    const a = sub(g[which], node), b = sub(other[key], node), c = sub(to, node);
+    const smooth = same(which === 'p1' ? other.p3 : other.p0, node) && Math.abs(a.x * b.y - a.y * b.x) < 1e-3 * len(a) * len(b) && a.x * b.x + a.y * b.y < 0;
+    if (!smooth || len(c) < 1e-9) return moved;
+    const mirrored = sub(node, mul(c, len(b) / len(c)));
+    return { ...moved, paths: moved.paths.map((q, x) => (x !== i ? q : { ...q, segs: q.segs.map((seg, y) => (y === index ? { ...other, [key]: mirrored } : seg)) })) };
+  };
   s.paths.forEach((path, i) => path.segs.forEach((g, j) => {
     for (const p of [startOf(g), endOf(g)]) {
       if (nodes.some((n) => same(n, p))) continue;
@@ -36,14 +52,14 @@ function pathGrips(s: PathShape): Grip[] {
       grips.push({ p, kind: 'point', drag: (to) => moveNode(p, to) });
     }
     if (g.k === 'C') {
-      grips.push({ p: g.p1, kind: 'handle', anchor: g.p0, drag: (to) => replace(i, j, { ...g, p1: to }) });
-      grips.push({ p: g.p2, kind: 'handle', anchor: g.p3, drag: (to) => replace(i, j, { ...g, p2: to }) });
+      grips.push({ p: g.p1, kind: 'handle', anchor: g.p0, drag: (to, alone) => moveHandle(i, j, 'p1', to, alone) });
+      grips.push({ p: g.p2, kind: 'handle', anchor: g.p3, drag: (to, alone) => moveHandle(i, j, 'p2', to, alone) });
     } else if (g.k === 'A') {
       grips.push({ p: pointAt(g, 0.5), kind: 'handle', anchor: g.c, drag: (to) => replace(i, j, arcThrough(startOf(g), to, endOf(g)) ?? g) });
     }
   }));
   // Dense paths (imports, traced regions) stay responsive.
-  return grips.slice(0, 600);
+  return grips.sort((a, b) => Number(b.kind === 'handle') - Number(a.kind === 'handle')).slice(0, 600);
 }
 
 export function gripsFor(s: Shape): Grip[] {

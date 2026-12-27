@@ -9,7 +9,7 @@ export default function StatusBar() {
   const message = useStore((s) => s.message);
   const precision = useStore((s) => s.settings.precision);
   const [input, setInput] = useState('');
-  const drawing = !['select', 'pan', 'fill', 'trim', 'fillet'].includes(tool);
+  const drawing = !['select', 'pan', 'fill', 'trim', 'extend', 'fillet'].includes(tool);
   return (
     <footer className="statusbar">
       {drawing && (

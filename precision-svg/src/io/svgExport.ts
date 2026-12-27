@@ -1,7 +1,7 @@
 import { Seg, SubPath, startOf, endOf } from '../geom/segment';
 import { rad, polar, TAU } from '../geom/vec';
 import type { Doc, Paint, Shape } from '../model/types';
-import { toPaths } from '../model/shapes';
+import { toPaths, textLayout } from '../model/shapes';
 
 export const fmt = (n: number, p = 6) => {
   const s = Number(n.toFixed(p));
@@ -50,13 +50,27 @@ function geometry(s: Shape): { tag: string; attrs: string; body?: string } {
       const r = Math.min(s.radius, s.w / 2, s.h / 2);
       return { tag: 'rect', attrs: `x="${f(s.c.x - s.w / 2)}" y="${f(s.c.y - s.h / 2)}" width="${f(s.w)}" height="${f(s.h)}"${r > 0 ? ` rx="${f(r)}"` : ''}${rot(s.rotation, s.c.x, s.c.y)}` };
     }
-    case 'text':
+    case 'text': {
+      const lines = textLayout(s);
+      const multi = lines.length > 1;
+      const body = lines.map((l, n) => {
+        // Spaced text is positioned from its left edge so viewers cannot shift it with trailing spacing.
+        const manual = s.anchor !== 'start' && (l.spacing !== 0 || l.gaps.some(Boolean));
+        const dx = l.gaps.some(Boolean) ? ` dx="${l.gaps.map((g) => f(g)).join(' ')}"` : '';
+        const spacing = l.spacing ? ` letter-spacing="${f(l.spacing)}"` : '';
+        const text = esc(l.chars.join(''));
+        if (!multi && !manual && !dx) return text;
+        return `<tspan x="${f(s.p.x + (manual ? l.x : 0))}" y="${f(s.p.y + l.y)}"${manual ? ' text-anchor="start"' : ''}${multi ? spacing : ''}${dx}>${text}</tspan>`;
+      }).join('');
+      const own = !multi && lines[0].spacing ? ` letter-spacing="${f(lines[0].spacing)}"` : '';
       return {
         tag: 'text',
         attrs: `x="${f(s.p.x)}" y="${f(s.p.y)}" font-family="${esc(s.font)}" font-size="${f(s.size)}" font-weight="${s.weight}"`
-          + `${s.italic ? ' font-style="italic"' : ''}${s.spacing ? ` letter-spacing="${f(s.spacing)}"` : ''} text-anchor="${s.anchor}" xml:space="preserve"${rot(s.rotation, s.p.x, s.p.y)}`,
-        body: esc(s.text),
+          + `${s.italic ? ' font-style="italic"' : ''}${own}${s.kerning === false ? ' font-kerning="none" style="font-kerning:none"' : ''}`
+          + ` text-anchor="${s.anchor}" xml:space="preserve"${rot(s.rotation, s.p.x, s.p.y)}`,
+        body,
       };
+    }
     default: return { tag: 'path', attrs: `d="${pathData(toPaths(s))}"` };
   }
 }

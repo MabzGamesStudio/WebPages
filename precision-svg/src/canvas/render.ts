@@ -1,7 +1,7 @@
 import { Seg, SubPath, startOf, bbox, unionBox } from '../geom/segment';
 import { rad, TAU } from '../geom/vec';
 import type { Paint, Shape } from '../model/types';
-import { toPaths, fontString, textWidth, shapeBox } from '../model/shapes';
+import { toPaths, fontString, textLayout, textExtent, shapeBox } from '../model/shapes';
 import { linearVector } from '../io/svgExport';
 
 export function trace(ctx: CanvasRenderingContext2D | Path2D, paths: SubPath[]) {
@@ -66,7 +66,7 @@ function fillWith(ctx: CanvasRenderingContext2D, paint: Paint, box: Box, draw: (
 let scratch: HTMLCanvasElement | null = null;
 
 /** Glyphs can't share a remapped paint transform, so mask a gradient rectangle with the text. */
-function gradientText(ctx: CanvasRenderingContext2D, paint: Paint, box: Box, text: string, x: number) {
+function gradientText(ctx: CanvasRenderingContext2D, paint: Paint, box: Box, draw: (g: CanvasRenderingContext2D) => void) {
   scratch ??= document.createElement('canvas');
   const { width, height } = ctx.canvas;
   if (scratch.width !== width || scratch.height !== height) { scratch.width = width; scratch.height = height; }
@@ -76,10 +76,10 @@ function gradientText(ctx: CanvasRenderingContext2D, paint: Paint, box: Box, tex
   g.clearRect(0, 0, width, height);
   g.setTransform(ctx.getTransform());
   g.font = ctx.font;
-  g.letterSpacing = ctx.letterSpacing;
+  g.fontKerning = ctx.fontKerning;
   g.textBaseline = ctx.textBaseline;
   g.fillStyle = '#000';
-  g.fillText(text, x, 0);
+  draw(g);
   g.globalCompositeOperation = 'source-in';
   g.beginPath();
   // Generous rectangle so ascenders and overhangs are covered.
@@ -119,17 +119,24 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: Shape, outline: bool
     ctx.translate(s.p.x, s.p.y);
     ctx.rotate(rad(s.rotation));
     ctx.font = fontString(s);
-    ctx.letterSpacing = `${s.spacing}px`;
+    ctx.fontKerning = s.kerning === false ? 'none' : 'normal';
     ctx.textBaseline = 'alphabetic';
-    const w = textWidth(s), x = s.anchor === 'middle' ? -w / 2 : s.anchor === 'end' ? -w : 0;
-    const box = { x0: x, y0: -s.size * 0.8, x1: x + w, y1: s.size * 0.2 };
+    const lines = textLayout(s), box = textExtent(s);
+    const each = (g: CanvasRenderingContext2D, put: (t: string, x: number, y: number) => void) => {
+      for (const l of lines) {
+        g.letterSpacing = `${l.at ? 0 : l.spacing}px`;
+        if (l.at) l.chars.forEach((c, i) => put(c, l.x + l.at![i], l.y));
+        else put(l.chars.join(''), l.x, l.y);
+      }
+    };
+    const fillAll = (g: CanvasRenderingContext2D) => each(g, (t, x, y) => g.fillText(t, x, y));
     if (!plain) {
       for (const paint of s.fills) {
-        if (paint.type === 'solid') fillWith(ctx, paint, box, () => ctx.fillText(s.text, x, 0));
-        else gradientText(ctx, paint, box, s.text, x);
+        if (paint.type === 'solid') fillWith(ctx, paint, box, () => fillAll(ctx));
+        else gradientText(ctx, paint, box, fillAll);
       }
     }
-    stroke(() => ctx.strokeText(s.text, x, 0));
+    stroke(() => each(ctx, (t, x, y) => ctx.strokeText(t, x, y)));
   } else if (s.type === 'xline') {
     const a = rad(s.angle), c = Math.cos(a), n = Math.sin(a);
     ctx.beginPath();

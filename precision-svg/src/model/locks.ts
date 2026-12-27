@@ -120,7 +120,24 @@ const cubicRules: Rules = {
   h2Angle: { angle: true, get: (s) => deg(angleOf(s.p3, s.p2)), set: (s, a) => ({ ...s, p2: polar(s.p3, dist(s.p3, s.p2), rad(a)) }) },
 };
 
-const plain = (key: string): Rule => ({ get: (s) => getPath(s, key), set: (s, value) => setPath(s, key, structuredClone(value)) });
+/** Text extras are stored only once they are changed, so read their defaults. */
+const DEFAULTS: [RegExp, unknown][] = [[/^lineHeight$/, 1.2], [/^kerning$/, true], [/^(tracking|pairs)\./, 0]];
+function plain(key: string): Rule {
+  const fallback = DEFAULTS.find(([re]) => re.test(key))?.[1];
+  return {
+    get: (s) => getPath(s, key) ?? fallback,
+    set: (s, value) => {
+      const parts = key.split('.');
+      let out = s;
+      // Create missing lists on the way down.
+      for (let i = 1; fallback !== undefined && i < parts.length; i++) {
+        const parent = parts.slice(0, i).join('.');
+        if (getPath(out, parent) == null) out = setPath(out, parent, []);
+      }
+      return setPath(out, key, structuredClone(value));
+    },
+  };
+}
 
 function ruleFor(shape: Shape, key: string): Rule {
   const seg = /^seg:(\d+):(\d+):(.+)$/.exec(key);
