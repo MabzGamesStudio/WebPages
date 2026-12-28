@@ -26,8 +26,10 @@ body {
   user-select: none;
 }
 
+// Pinned to the visible screen; percentage heights can go stale after a resume.
 .app {
-  position: relative;
+  position: fixed;
+  inset: 0;
 }
 
 .camera,
@@ -73,6 +75,16 @@ button {
   }
 }
 
+select {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1px solid $line;
+  border-radius: $radius;
+  background: $bg;
+  color: $text;
+  font: inherit;
+}
+
 input:not([type='range'], [type='checkbox']) {
   min-height: 40px;
   width: 100%;
@@ -103,6 +115,15 @@ input[type='range'] {
       border-radius: 0 $radius $radius 0;
     }
   }
+}
+
+.hud__download {
+  border-color: $accent;
+  @include glass;
+}
+
+.ring__layer {
+  color: $accent;
 }
 
 .hint {
@@ -307,6 +328,10 @@ input[type='range'] {
 }
 
 .settings {
+  > * {
+    flex-shrink: 0;
+  }
+
   .field span {
     display: flex;
     justify-content: space-between;
@@ -317,6 +342,29 @@ input[type='range'] {
     display: flex;
     gap: 8px;
     align-items: center;
+  }
+
+  .layer__span {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .downloads__row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .warn {
+    color: $warn;
+  }
+
+  fieldset.layers,
+  fieldset.downloads {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   fieldset {

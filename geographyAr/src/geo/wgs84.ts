@@ -103,7 +103,19 @@ export function haversine(a: LatLon, b: LatLon): number {
   return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+export type Units = 'mi' | 'km';
+let units: Units = 'km';
+export const setUnits = (u: Units) => {
+  units = u;
+};
+
 export function formatDistance(m: number): string {
+  if (units === 'mi') {
+    const miles = m / 1609.344;
+    if (miles < 0.1) return `${Math.round(m * 3.28084)} ft`;
+    if (miles < 100) return `${+miles.toFixed(1)} mi`;
+    return `${Math.round(miles).toLocaleString('en-US')} mi`;
+  }
   if (m < 1000) return `${Math.round(m)} m`;
   if (m < 100_000) return `${(m / 1000).toFixed(1)} km`;
   return `${Math.round(m / 1000).toLocaleString('en-US')} km`;

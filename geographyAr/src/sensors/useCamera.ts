@@ -1,30 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function useCamera() {
+/**
+ * Rear camera stream. `epoch` must also be the <video> element's key: each
+ * restart gets a fresh element, because a reused one can come back from the
+ * background drawn at the wrong size.
+ */
+export function useCamera(epoch: number) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const [wanted, setWanted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [live, setLive] = useState(false);
+  const start = useCallback(() => setWanted(true), []);
 
-  const start = useCallback(async () => {
-    try {
-      if (!navigator.mediaDevices) throw new Error('Camera needs HTTPS (or localhost).');
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-      });
-      streamRef.current = stream;
-      const video = videoRef.current!;
-      video.srcObject = stream;
-      await video.play();
-      setLive(true);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Camera unavailable.');
-    }
-  }, []);
+  useEffect(() => {
+    if (!wanted) return;
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+    const stop = () => stream?.getTracks().forEach((t) => t.stop());
+    (async () => {
+      try {
+        if (!navigator.mediaDevices) throw new Error('Camera needs HTTPS (or localhost).');
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        });
+        const video = videoRef.current;
+        if (cancelled || !video) return stop();
+        video.srcObject = stream;
+        await video.play();
+        setError(null);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Camera unavailable.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [wanted, epoch]);
 
-  useEffect(() => () => streamRef.current?.getTracks().forEach((t) => t.stop()), []);
-
-  return { videoRef, live, error, start };
+  return { videoRef, error, start };
 }

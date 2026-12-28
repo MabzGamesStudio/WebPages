@@ -1,28 +1,24 @@
+import { layersAt, type LayerKey, type Layers } from '../geo/layers';
 import { formatDistance } from '../geo/wgs84';
 
-export type RingLayer = 'countries' | 'towns';
+export const MIN_RADIUS = 500;
+export const MAX_RADIUS = 20_000_000;
 
-export const RING_LIMITS = {
-  // Slider range and fine/coarse nudge sizes, metres.
-  countries: { min: 10_000, max: 20_000_000, steps: [50_000, 500_000] },
-  towns: { min: 500, max: 500_000, steps: [100, 1_000] },
-};
+const NAMES: Record<LayerKey, string> = { town: 'Towns', state: 'States / provinces', country: 'Countries' };
 
 interface Props {
-  layer: RingLayer;
+  layers: Layers;
   radius: number;
-  count: number;
-  crowded: number;
-  busy: boolean;
-  onLayer: (layer: RingLayer) => void;
+  summary: string;
   onRadius: (radius: number) => void;
 }
 
-export default function RingControls({ layer, radius, count, crowded, busy, onLayer, onRadius }: Props) {
-  const { min, max, steps } = RING_LIMITS[layer];
-  const clamp = (v: number) => Math.min(max, Math.max(min, v));
+export default function RingControls({ layers, radius, summary, onRadius }: Props) {
+  const clamp = (v: number) => Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, v));
+  const primary = layersAt(layers, radius)[0];
+  const step = layers[primary ?? 'country'].step;
   // Logarithmic slider: equal travel for each tenfold change.
-  const position = Math.log(radius / min) / Math.log(max / min);
+  const position = Math.log(radius / MIN_RADIUS) / Math.log(MAX_RADIUS / MIN_RADIUS);
   const nudge = (d: number) => (
     <button key={d} onClick={() => onRadius(clamp(radius + d))}>
       {d > 0 ? '+' : '−'}
@@ -32,20 +28,10 @@ export default function RingControls({ layer, radius, count, crowded, busy, onLa
   return (
     <div className="ring">
       <div className="ring__head">
-        <div className="tabs">
-          <button aria-pressed={layer === 'countries'} onClick={() => onLayer('countries')}>
-            Countries
-          </button>
-          <button aria-pressed={layer === 'towns'} onClick={() => onLayer('towns')}>
-            Towns
-          </button>
-        </div>
+        <strong className="ring__layer">{primary ? NAMES[primary] : 'No layer at this distance'}</strong>
         <output>
           <strong>{formatDistance(radius)}</strong>
-          <span>
-            {busy ? 'updating…' : `${count} ${layer === 'towns' ? 'towns' : 'countries'}`}
-            {!busy && crowded > 0 && ` · ${crowded} hidden, pinch to zoom`}
-          </span>
+          <span>{summary}</span>
         </output>
       </div>
       <input
@@ -53,11 +39,11 @@ export default function RingControls({ layer, radius, count, crowded, busy, onLa
         aria-label="Ring radius"
         min={0}
         max={1}
-        step={0.001}
+        step={0.0005}
         value={position}
-        onChange={(e) => onRadius(Math.round(min * Math.pow(max / min, Number(e.target.value))))}
+        onChange={(e) => onRadius(Math.round(MIN_RADIUS * Math.pow(MAX_RADIUS / MIN_RADIUS, Number(e.target.value))))}
       />
-      <div className="ring__nudge">{[-steps[1], -steps[0], steps[0], steps[1]].map(nudge)}</div>
+      <div className="ring__nudge">{[-10 * step, -step, step, 10 * step].map(nudge)}</div>
     </div>
   );
 }

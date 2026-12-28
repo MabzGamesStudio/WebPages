@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { WorldData } from '../useWorldData';
 import { geoAzimuthalEquidistant, geoEquirectangular, geoGraticule10, geoPath, type GeoProjection } from 'd3-geo';
-import { countryHue } from '../ar/drawWalls';
-import type { CountrySpan, RingTown } from '../geo/ring';
+import { regionHue } from '../ar/drawWalls';
+import type { RingTown, Span } from '../geo/ring';
 import { DEG, destination, direction, type LatLon } from '../geo/wgs84';
 
 interface Props {
@@ -12,7 +12,7 @@ interface Props {
   heading: number;
   fov: number;
   radius: number | null;
-  spans: CountrySpan[];
+  spans: Span[];
   towns: RingTown[];
   target?: LatLon;
 }
@@ -109,7 +109,7 @@ export default function Minimap({ view, land, origin, heading, fov, radius, span
           paint(
             { type: 'LineString', coordinates: arc(span.from, span.to) },
             undefined,
-            `hsl(${countryHue(span.country.index)}, 90%, 60%)`,
+            `hsl(${regionHue(span.region)}, 90%, 60%)`,
             3,
           );
         }

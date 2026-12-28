@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
+import LayerSettings from './LayerSettings';
+import DownloadSettings from './DownloadSettings';
 import { formatDistance, horizonDistance, type LatLon } from '../geo/wgs84';
 import type { Settings, Update } from '../settings';
 
@@ -10,6 +12,8 @@ interface Props {
   manual: LatLon | null;
   onManual: (place: LatLon | null) => void;
   onClose: () => void;
+  onReset: () => void;
+  downloads: Omit<ComponentProps<typeof DownloadSettings>, 'settings' | 'update'>;
 }
 
 export default function SettingsPanel({
@@ -20,9 +24,12 @@ export default function SettingsPanel({
   manual,
   onManual,
   onClose,
+  onReset,
+  downloads,
 }: Props) {
   const [lat, setLat] = useState(manual?.lat.toString() ?? '');
   const [lon, setLon] = useState(manual?.lon.toString() ?? '');
+  const [reset, setReset] = useState(false);
   const valid = lat.trim() !== '' && lon.trim() !== '' && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lon)) <= 180;
 
   const slider = (
@@ -54,6 +61,16 @@ export default function SettingsPanel({
         <h2>Settings</h2>
         <button onClick={onClose}>Close</button>
       </div>
+      <div className="tabs" role="group" aria-label="Units">
+        <button aria-pressed={settings.units === 'mi'} onClick={() => update({ units: 'mi' })}>
+          Miles
+        </button>
+        <button aria-pressed={settings.units === 'km'} onClick={() => update({ units: 'km' })}>
+          Kilometres
+        </button>
+      </div>
+      <LayerSettings settings={settings} update={update} />
+      <DownloadSettings {...downloads} settings={settings} update={update} />
       {slider(
         'Camera field of view (long side)',
         settings.fov,
@@ -130,8 +147,20 @@ export default function SettingsPanel({
         </button>
         <button onClick={() => onManual(null)}>Use GPS</button>
       </fieldset>
+      <button
+        onClick={() => {
+          onReset();
+          setLat('');
+          setLon('');
+          setReset(true);
+        }}
+      >
+        Reset compass, orientation and location
+      </button>
+      {reset && <p className="hint">Reset. Tip the phone toward the ground to set the compass again.</p>}
       <p className="hint">
-        Borders: Natural Earth (1:10m). Towns: GeoNames, CC BY 4.0. Terrain and buildings are not modelled.
+        Borders: Natural Earth (1:10m). States and water: Natural Earth. Town names: GeoNames, CC BY 4.0. Town borders:
+        © OpenStreetMap contributors. Terrain and buildings are not modelled.
       </p>
     </div>
   );

@@ -2,23 +2,26 @@ import { useEffect, useRef, type PointerEvent, type RefObject } from 'react';
 import { drawHorizon } from '../ar/drawHorizon';
 import { drawLines } from '../ar/drawLines';
 import { drawPlaces, drawTarget, type Placed, type Target, type TargetInfo } from '../ar/drawPlaces';
-import { drawCountryWalls, drawTownWalls } from '../ar/drawWalls';
+import { drawRegionWalls, drawTownWalls } from '../ar/drawWalls';
 import { LabelSpace } from '../ar/labels';
 import { makeView } from '../ar/projection';
 import type { LineSet } from '../geo/lines';
-import type { CountrySpan, RingTown } from '../geo/ring';
+import type { RingTown, Span } from '../geo/ring';
 import { azEl, wrap180, wrap360 } from '../geo/wgs84';
 import { poseFromYawPitch, rotateHeading, smoothPose, type Pose } from '../sensors/orientationMath';
 import type { Settings, Update } from '../settings';
 
 export interface Scene {
   mode: 'explore' | 'ring';
-  ringLayer: 'countries' | 'towns';
   borders?: LineSet;
   grid?: LineSet;
   highlight?: LineSet;
+  states?: LineSet;
+  townLines?: LineSet;
+  /** Straight-line distance window in which each layer is shown, or null if off. */
+  windows: Record<'town' | 'state' | 'country', [number, number] | null>;
   places: Placed[];
-  spans: CountrySpan[];
+  spans: Span[];
   ringTowns: RingTown[];
   target?: Target;
   targetInfo?: TargetInfo;
@@ -33,6 +36,7 @@ interface Props {
   settings: Settings;
   update: Update;
   declination: number;
+  epoch: number;
   aligning: boolean;
   onLook: (look: { az: number; el: number; crowded: number; sensor: boolean }) => void;
 }
@@ -70,6 +74,7 @@ export default function ARView(props: Props) {
         smoothed = smoothed ? smoothPose(smoothed, sensor, 0.25) : sensor;
         pose = rotateHeading(smoothed, (settings.declination ? declination : 0) + settings.trim);
       } else {
+        smoothed = null;
         pose = poseFromYawPitch(manual.current.yaw, manual.current.pitch);
       }
       const video = videoRef.current;
@@ -82,9 +87,18 @@ export default function ARView(props: Props) {
         if (settings.grid && scene.grid) {
           drawLines(ctx, view, scene.grid, { color: '#6f8cff', width: 0.7, seen: 0.5, hidden: 0.25 });
         }
-        if (settings.borders && scene.borders) {
+        if (settings.borders) {
           const dim = explore ? 1 : 0.4;
-          drawLines(ctx, view, scene.borders, { color: '#35e0ff', width: 1.2, seen: dim, hidden: 0.65 * dim });
+          const lines = [
+            { set: scene.borders, window: scene.windows.country, color: '#35e0ff', width: 1.2 },
+            { set: scene.states, window: scene.windows.state, color: '#9dff70', width: 1 },
+            { set: scene.townLines, window: scene.windows.town, color: '#ffb347', width: 0.9 },
+          ];
+          for (const { set, window, color, width } of lines) {
+            if (!set || !window) continue;
+            const [min, max] = window;
+            drawLines(ctx, view, set, { color, width, min, max, seen: dim, hidden: 0.65 * dim });
+          }
         }
         if (scene.highlight) {
           drawLines(ctx, view, scene.highlight, { color: '#ffd60a', width: 2.5, seen: 1, hidden: 0.9 });
@@ -92,13 +106,21 @@ export default function ARView(props: Props) {
         drawHorizon(ctx, view, scene.height);
         if (!explore) {
           const options = { rise: settings.wallRise, opacity: settings.wallOpacity, height: scene.height };
-          if (scene.ringLayer === 'countries') drawCountryWalls(ctx, view, scene.spans, options);
-          else crowded = drawTownWalls(ctx, view, scene.ringTowns, options);
+          drawRegionWalls(ctx, view, scene.spans, options);
+          // Point towns stand in when town outlines are not available.
+          crowded = drawTownWalls(ctx, view, scene.ringTowns, options);
         }
         if (scene.target && scene.targetInfo) {
           drawTarget(ctx, view, scene.target, scene.targetInfo, scene.height, space);
         }
-        if (explore && settings.names) drawPlaces(ctx, view, scene.places, space);
+        if (explore && settings.names) {
+          drawPlaces(ctx, view, scene.places, space, ({ kind, distance }) => {
+            if (kind === 'water' && !settings.water) return false;
+            // Lakes and seas follow the state span, so far-off ones don't clutter.
+            const window = kind === 'water' ? (scene.windows.state ?? scene.windows.country) : scene.windows[kind];
+            return window !== null && distance >= window[0] && distance <= window[1];
+          });
+        }
       }
 
       // Crosshair
@@ -154,6 +176,9 @@ export default function ARView(props: Props) {
       update({ trim: wrap180(settings.trim - dx) });
     }
   };
+
+  // A finger that was down when the app closed never sends "up".
+  useEffect(() => pointers.current.clear(), [props.epoch]);
 
   const release = (e: PointerEvent) => pointers.current.delete(e.pointerId);
 

@@ -1,5 +1,6 @@
-import type { CountrySpan, RingTown } from '../geo/ring';
-import { formatDistance, horizonDip } from '../geo/wgs84';
+import type { Region } from '../geo/regions';
+import type { RingTown, Span } from '../geo/ring';
+import { azEl, formatDistance, horizonDip, wrap180 } from '../geo/wgs84';
 import { LabelSpace, outlinedText } from './labels';
 import { onScreen, projectAzEl, type Point, type View } from './projection';
 
@@ -11,7 +12,14 @@ export interface WallOptions {
   height: number;
 }
 
-export const countryHue = (index: number) => (index * 137.508) % 360;
+/** A steady colour per name; blues are kept for water. */
+export function regionHue(region: Region): number {
+  if (region.kind === 'water') return 212;
+  let hash = 7;
+  for (const c of region.key) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  const hue = Math.round(hash * 137.508) % 310;
+  return hue >= 185 ? hue + 50 : hue;
+}
 
 /** Colour fading from solid at the foot to clear at the top. */
 function fade(ctx: CanvasRenderingContext2D, foot: Point, top: Point, hue: number, opacity: number) {
@@ -46,15 +54,15 @@ function climbingText(ctx: CanvasRenderingContext2D, text: string, foot: Point, 
   ctx.restore();
 }
 
-export function drawCountryWalls(ctx: CanvasRenderingContext2D, view: View, spans: CountrySpan[], o: WallOptions) {
+export function drawRegionWalls(ctx: CanvasRenderingContext2D, view: View, spans: Span[], o: WallOptions) {
   const foot = -horizonDip(o.height);
   const top = foot + o.rise;
-  // Islands and jagged borders give one country many arcs: don't stack its name.
-  const names = new Map<number, LabelSpace>();
+  // Islands and jagged borders give one place many arcs: don't stack its name.
+  const names = new Map<string, LabelSpace>();
   const labels: (() => void)[] = [];
   // Widest arcs first, so they get the name.
   for (const span of [...spans].sort((x, y) => y.to - y.from - (x.to - x.from))) {
-    const hue = countryHue(span.country.index);
+    const hue = regionHue(span.region);
     const slices = Math.max(1, Math.ceil((span.to - span.from) / 2));
     const step = (span.to - span.from) / slices;
     // Split into unbroken on-camera runs; each becomes one polygon.
@@ -106,14 +114,20 @@ export function drawCountryWalls(ctx: CanvasRenderingContext2D, view: View, span
     // Name the wall where it is on screen: at the middle, and every 25° if wide.
     const count = Math.max(1, Math.floor((span.to - span.from) / 25));
     const gap = (span.to - span.from) / count;
-    for (let i = 0; i < count; i++) {
-      const az = span.from + gap * (i + 0.5);
+    // First choice is straight ahead (or as near as the wall gets), so a wall in
+    // view is always named even when its middle is not.
+    const margin = Math.min(5, (span.to - span.from) / 2);
+    const middle = (span.from + span.to) / 2;
+    const facing = middle + wrap180(azEl(view.pose.forward).az - middle);
+    const ahead = Math.min(span.to - margin, Math.max(span.from + margin, facing));
+    const spots = [ahead, ...Array.from({ length: count }, (_, i) => span.from + gap * (i + 0.5))];
+    for (const az of spots) {
       const a = projectAzEl(view, az, foot);
       const b = projectAzEl(view, az, top);
       if (!a || !b || !onScreen(view, a, 40)) continue;
-      let space = names.get(span.country.index);
-      if (!space) names.set(span.country.index, (space = new LabelSpace()));
-      if (space.claim(a.x - 40, 0, 80, 1)) labels.push(() => climbingText(ctx, span.country.name, a, b, 17));
+      let space = names.get(span.region.key);
+      if (!space) names.set(span.region.key, (space = new LabelSpace()));
+      if (space.claim(a.x - 40, 0, 80, 1)) labels.push(() => climbingText(ctx, span.region.name, a, b, 17));
     }
   }
   // Names go on last so a neighbouring wall never paints over them.

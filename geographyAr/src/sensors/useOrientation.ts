@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { DEG, wrap180 } from '../geo/wgs84';
+import { createIosCompass } from './compass';
 import { poseFromEuler, type Pose } from './orientationMath';
 
 export type CompassSource = 'none' | 'absolute' | 'ios' | 'relative';
@@ -13,15 +13,18 @@ interface CompassEvent extends DeviceOrientationEvent {
  * Latest sensor pose, referenced to magnetic north, kept in a ref so the
  * render loop can read it without re-rendering React.
  */
-export function useOrientation(): {
+export function useOrientation(epoch: number): {
   poseRef: RefObject<Pose | null>;
   source: CompassSource;
   accuracy: number | null;
+  /** iOS only: false until the phone has been tipped down once. */
+  settled: boolean;
   start: () => Promise<void>;
 } {
   const poseRef = useRef<Pose | null>(null);
   const [source, setSource] = useState<CompassSource>('none');
   const [accuracy, setAccuracy] = useState<number | null>(null);
+  const [settled, setSettled] = useState(true);
   const [enabled, setEnabled] = useState(false);
 
   /** Must be called directly from a tap: iOS only prompts then. */
@@ -39,7 +42,12 @@ export function useOrientation(): {
 
   useEffect(() => {
     if (!enabled) return;
-    let iosOffset: number | null = null;
+    // Forget everything learned before the app was last in the background.
+    poseRef.current = null;
+    setSource('none');
+    setAccuracy(null);
+    setSettled(true);
+    const iosCompass = createIosCompass();
     let hasAbsolute = false;
 
     const handle = (event: Event) => {
@@ -49,12 +57,9 @@ export function useOrientation(): {
       let alpha = e.alpha;
 
       if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
-        // iOS alpha has an arbitrary zero. Learn its offset from the compass while
-        // the phone is flat enough for the heading to be trustworthy.
-        const measured = e.webkitCompassHeading + e.alpha;
-        if (iosOffset === null) iosOffset = measured;
-        else if (Math.cos(e.beta * DEG) > 0.4) iosOffset += wrap180(measured - iosOffset) * 0.05;
-        alpha = e.alpha - iosOffset;
+        const fixed = iosCompass(e.alpha, e.beta, e.webkitCompassHeading);
+        alpha = fixed.alpha;
+        setSettled(fixed.trusted);
         setSource('ios');
         setAccuracy(e.webkitCompassAccuracy ?? null);
       } else if (event.type === 'deviceorientationabsolute' || e.absolute) {
@@ -73,7 +78,7 @@ export function useOrientation(): {
       window.removeEventListener('deviceorientationabsolute', handle);
       window.removeEventListener('deviceorientation', handle);
     };
-  }, [enabled]);
+  }, [enabled, epoch]);
 
-  return { poseRef, source, accuracy, start };
+  return { poseRef, source, accuracy, settled, start };
 }

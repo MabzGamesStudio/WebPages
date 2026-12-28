@@ -3,6 +3,7 @@ import { feature } from 'topojson-client';
 import type { FeatureCollection } from 'geojson';
 import { parseCountries, type Country } from './geo/countries';
 import { buildLineSet, graticule, type LineSet } from './geo/lines';
+import { makeRegion, type PolygonEntry, type Region } from './geo/regions';
 import { parseTowns, type Town } from './geo/towns';
 
 export interface WorldData {
@@ -24,6 +25,7 @@ async function load(file: string) {
 export function useWorldData() {
   const [world, setWorld] = useState<WorldData | null>(null);
   const [towns, setTowns] = useState<Town[]>([]);
+  const [water, setWater] = useState<{ lakes: Region[]; seas: Region[] }>({ lakes: [], seas: [] });
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,10 +41,20 @@ export function useWorldData() {
         });
       })
       .catch(fail);
+    load('regions/water.json')
+      .then((list: (PolygonEntry & { type: 'sea' | 'lake' })[]) => {
+        const regions = list.map((w, i) => ({
+          type: w.type,
+          region: makeRegion(`water:${i}`, 'water', w.name, w.polygons),
+        }));
+        const of = (type: string) => regions.filter((r) => r.type === type).map((r) => r.region);
+        setWater({ lakes: of('lake'), seas: of('sea').sort((a, b) => a.area - b.area) });
+      })
+      .catch(fail);
     load('towns.json')
       .then((file) => setTowns(parseTowns(file)))
       .catch(fail);
   }, []);
 
-  return { world, towns, error };
+  return { world, towns, water, error };
 }

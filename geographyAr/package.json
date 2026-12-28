@@ -38,6 +38,7 @@
     "prebuild": "npm run data",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "data:regions": "node scripts/build-regions.mjs"
   }
 }

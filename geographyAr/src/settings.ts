@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DEFAULT_LAYERS, MILE } from './geo/layers';
+import { DEFAULT_SERVER } from './geo/townBorders';
+import type { Units } from './geo/wgs84';
 
 export const defaults = {
   fov: 67,
@@ -12,8 +15,13 @@ export const defaults = {
   wallOpacity: 1,
   minimap: true,
   minimapView: 'world' as 'world' | 'ring',
-  countryRadius: 1_000_000,
-  townRadius: 20_000,
+  units: (typeof navigator !== 'undefined' && navigator.language === 'en-US' ? 'mi' : 'km') as Units,
+  radius: 25 * MILE,
+  layers: DEFAULT_LAYERS,
+  water: true,
+  limitExplore: true,
+  autoTowns: true,
+  townServer: DEFAULT_SERVER,
 };
 
 export type Settings = typeof defaults;

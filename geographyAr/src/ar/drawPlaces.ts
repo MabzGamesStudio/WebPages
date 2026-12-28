@@ -1,4 +1,4 @@
-import type { Country } from '../geo/countries';
+import type { Region, RegionKind } from '../geo/regions';
 import type { Town } from '../geo/towns';
 import { azEl, enuFrom, formatDistance, horizonDip, wrap180, DEG, type Observer, type Vec3 } from '../geo/wgs84';
 import { LabelSpace, outlinedText } from './labels';
@@ -6,13 +6,13 @@ import { onScreen, project, projectAzEl, type View } from './projection';
 
 export interface Placed {
   name: string;
-  kind: 'town' | 'country';
+  kind: RegionKind;
   enu: Vec3;
   distance: number;
 }
 
 /** Positions every place once per observer move, most label-worthy first. */
-export function placePlaces(observer: Observer, countries: Country[], towns: Town[]): Placed[] {
+export function placePlaces(observer: Observer, regions: Region[], towns: Town[]): Placed[] {
   const toEnu = enuFrom(observer);
   const make = (name: string, kind: Placed['kind'], lat: number, lon: number): Placed => {
     const enu = toEnu(lat, lon);
@@ -24,40 +24,53 @@ export function placePlaces(observer: Observer, countries: Country[], towns: Tow
     return { place, score: (t.population + 500) / Math.pow(place.distance + 5000, 1.3) };
   });
   ranked.sort((a, b) => b.score - a.score);
-  return [...countries.map((c) => make(c.name, 'country', c.lat, c.lon)), ...ranked.map((r) => r.place)];
+  return [...regions.map((r) => make(r.name, r.kind, r.lat, r.lon)), ...ranked.map((r) => r.place)];
 }
 
-export function drawPlaces(ctx: CanvasRenderingContext2D, view: View, places: Placed[], space: LabelSpace) {
+const LOOK: Record<RegionKind, { color: string; font: string; limit: number }> = {
+  country: { color: '#8ff0ff', font: '700 13px system-ui, sans-serif', limit: 14 },
+  state: { color: '#c9ffb0', font: '600 12px system-ui, sans-serif', limit: 14 },
+  water: { color: '#7fb2ff', font: 'italic 12px system-ui, sans-serif', limit: 8 },
+  town: { color: '#ffd166', font: '12px system-ui, sans-serif', limit: 22 },
+};
+
+export function drawPlaces(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  places: Placed[],
+  space: LabelSpace,
+  wanted: (place: Placed) => boolean,
+) {
   const { forward } = view.pose;
   const minCos = Math.cos(Math.min(Math.PI / 2, view.cone));
-  let countries = 0;
-  let towns = 0;
+  const used: Record<RegionKind, number> = { country: 0, state: 0, water: 0, town: 0 };
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   for (const place of places) {
-    if (place.kind === 'town' ? towns >= 22 : countries >= 14) {
-      if (towns >= 22) break;
+    const look = LOOK[place.kind];
+    if (used[place.kind] >= look.limit) {
+      // Towns come last, so there is nothing left to do.
+      if (place.kind === 'town') break;
       continue;
     }
+    if (!wanted(place)) continue;
     const [x, y, z] = place.enu;
     if (x * forward[0] + y * forward[1] + z * forward[2] < minCos * place.distance) continue;
     const p = project(view, place.enu);
     if (!p || !onScreen(view, p)) continue;
-    const isCountry = place.kind === 'country';
-    ctx.font = isCountry ? '700 13px system-ui, sans-serif' : '12px system-ui, sans-serif';
-    const text = isCountry ? place.name.toUpperCase() : place.name;
+    ctx.font = look.font;
+    const text = place.kind === 'country' ? place.name.toUpperCase() : place.name;
     const w = ctx.measureText(text).width + 10;
     if (!space.claim(p.x - w / 2, p.y - 32, w, 36)) continue;
-    outlinedText(ctx, text, p.x, p.y - 15, isCountry ? '#8ff0ff' : '#fff');
+    outlinedText(ctx, text, p.x, p.y - 15, place.kind === 'town' ? '#fff' : look.color);
     ctx.font = '10px system-ui, sans-serif';
     outlinedText(ctx, formatDistance(place.distance), p.x, p.y - 4, '#c8d6e5');
-    ctx.fillStyle = isCountry ? '#8ff0ff' : '#ffd166';
+    ctx.fillStyle = look.color;
     ctx.beginPath();
     ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
     ctx.fill();
-    if (isCountry) countries++;
-    else towns++;
+    used[place.kind]++;
   }
   ctx.restore();
 }

@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import geomagnetism from 'geomagnetism';
+import type { Position } from 'geojson';
 import ARView, { type Scene } from './components/ARView';
 import Minimap from './components/Minimap';
-import RingControls, { type RingLayer } from './components/RingControls';
+import RingControls, { MAX_RADIUS, MIN_RADIUS } from './components/RingControls';
 import SearchPanel from './components/SearchPanel';
 import SettingsPanel from './components/SettingsPanel';
 import StartScreen from './components/StartScreen';
 import { placePlaces, type Target } from './ar/drawPlaces';
-import { findCountry } from './geo/countries';
+import { layersAt, LAYER_KEYS } from './geo/layers';
+import { findRegion } from './geo/regions';
+import { stateEntryFor, useStates } from './hooks/useStates';
+import { MAX_TOWN_RADIUS, useTownBorders } from './hooks/useTownBorders';
+import { useResume } from './hooks/useResume';
 import { buildLineSet, rebase } from './geo/lines';
-import { countryRing, defaultBand, townRing, type CountrySpan, type RingTown } from './geo/ring';
-import { formatDistance, geodesic, toEnu, wrap360, type LatLon, type Observer } from './geo/wgs84';
+import { defaultBand, regionRing, townRing, type RingTown, type Span } from './geo/ring';
+import { EARTH_A, formatDistance, geodesic, setUnits, toEnu, wrap360, type LatLon, type Observer } from './geo/wgs84';
 import { useCamera } from './sensors/useCamera';
 import { useGeolocation } from './sensors/useGeolocation';
 import { useOrientation } from './sensors/useOrientation';
@@ -18,25 +23,29 @@ import { useSettings } from './settings';
 import { useWorldData } from './useWorldData';
 
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-const NO_SPANS: CountrySpan[] = [];
+const NO_SPANS: Span[] = [];
 const NO_TOWNS: RingTown[] = [];
+const lineSetOf = (regions: { rings: Position[][] }[]) =>
+  regions.length ? buildLineSet(regions.flatMap((r) => r.rings)) : undefined;
 
 export default function App() {
-  const { world, towns, error: dataError } = useWorldData();
-  const camera = useCamera();
-  const geo = useGeolocation();
-  const orientation = useOrientation();
+  const { world, towns, water, error: dataError } = useWorldData();
+  const [epoch, restart] = useResume();
+  const camera = useCamera(epoch);
+  const geo = useGeolocation(epoch);
+  const orientation = useOrientation(epoch);
   const [settings, update] = useSettings();
+  const states = useStates();
+  setUnits(settings.units);
 
   const [started, setStarted] = useState(false);
   const [mode, setMode] = useState<'explore' | 'ring'>('explore');
-  const [ringLayer, setRingLayer] = useState<RingLayer>('countries');
   const [panel, setPanel] = useState<'search' | 'settings' | null>(null);
   const [aligning, setAligning] = useState(false);
   const [target, setTarget] = useState<Target>();
   const [manual, setManual] = useState<LatLon | null>(null);
   const [look, setLook] = useState({ az: 0, el: 0, crowded: 0, sensor: false });
-  const [ring, setRing] = useState<{ spans: CountrySpan[]; towns: RingTown[]; key: string }>({
+  const [ring, setRing] = useState<{ spans: Span[]; towns: RingTown[]; key: string }>({
     spans: [],
     towns: [],
     key: '',
@@ -45,7 +54,7 @@ export default function App() {
   const start = () => {
     // Orientation first: iOS only allows its prompt straight from the tap.
     void orientation.start();
-    void camera.start();
+    camera.start();
     geo.start();
     setStarted(true);
   };
@@ -82,8 +91,11 @@ export default function App() {
   }, [origin, highlightLines]);
 
   const places = useMemo(
-    () => (origin && world ? placePlaces(origin, world.countries, towns) : []),
-    [origin, world, towns],
+    () =>
+      origin && world
+        ? placePlaces(origin, [...world.countries, ...states.regions, ...water.seas, ...water.lakes], towns)
+        : [],
+    [origin, world, towns, states.regions, water],
   );
 
   const targetInfo = useMemo(() => {
@@ -92,30 +104,86 @@ export default function App() {
   }, [origin, target]);
 
   const here = useMemo(
-    () => (origin && world ? findCountry(world.countries, origin.lat, origin.lon) : null),
+    () => (origin && world ? findRegion(world.countries, origin.lat, origin.lon) : null),
     [origin, world],
   );
 
-  const radius = ringLayer === 'countries' ? settings.countryRadius : settings.townRadius;
-  const ringKey = `${ringLayer}:${radius}:${lat}:${lon}:${towns.length}`;
+  const radius = Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, settings.radius));
+  const { layers } = settings;
+  const order = useMemo(() => layersAt(layers, radius), [layers, radius]);
+
+  // Town outlines: out to the ring in Ring mode, a modest circle in Explore.
+  const wantsTowns = mode === 'ring' ? order[0] === 'town' : layers.town.on;
+  const townReach = mode === 'ring' ? radius : Math.min(layers.town.max, 25_000);
+  const townBorders = useTownBorders(
+    origin,
+    started && wantsTowns && townReach <= MAX_TOWN_RADIUS ? townReach : null,
+    settings.townServer,
+    settings.autoTowns,
+  );
+  // Point towns fill in while there are no outlines for this ring.
+  const pillars = order[0] === 'town' && (radius > MAX_TOWN_RADIUS || !townBorders.covered);
+
+  const stateSet = useMemo(() => lineSetOf(states.regions), [states.regions]);
+  const townSet = useMemo(() => lineSetOf(townBorders.regions), [townBorders.regions]);
+  const stateLines = useMemo(() => {
+    if (origin && stateSet) rebase(stateSet, origin);
+    return origin ? stateSet : undefined;
+  }, [origin, stateSet]);
+  const townLines = useMemo(() => {
+    if (origin && townSet) rebase(townSet, origin);
+    return origin ? townSet : undefined;
+  }, [origin, townSet]);
+
+  // Spans are surface distances; the renderer works in straight lines.
+  const chord = (d: number) => 2 * EARTH_A * Math.sin(Math.min(Math.PI / 2, d / EARTH_A / 2));
+  const windows = Object.fromEntries(
+    LAYER_KEYS.map((k) => {
+      const layer = layers[k];
+      if (!layer.on) return [k, null];
+      if (mode !== 'explore' || !settings.limitExplore) return [k, [0, Infinity]];
+      // The farthest span runs to the other side of the planet.
+      const max = layer.max >= Math.PI * EARTH_A * 0.95 ? Infinity : chord(layer.max) + 1;
+      return [k, [chord(layer.min) - 1, max]];
+    }),
+  ) as Scene['windows'];
+
+  const ringKey = [
+    order,
+    radius,
+    lat,
+    lon,
+    settings.water,
+    pillars,
+    towns.length,
+    states.regions.length,
+    townBorders.regions.length,
+    townBorders.regions[0]?.key,
+    water.seas.length,
+  ].join(':');
 
   useEffect(() => {
     if (mode !== 'ring' || lat === null || lon === null || !world) return;
     // Wait for the slider to settle before the heavier geometry.
     const timer = setTimeout(() => {
       const at = { lat, lon };
+      const sources = { town: townBorders.regions, state: states.regions, country: world.countries, ...water };
+      // Without outlines the pillars name the towns, over the next layer's wall.
+      const solid = pillars ? order.filter((k) => k !== 'town') : order;
       setRing({
-        spans: ringLayer === 'countries' ? countryRing(at, radius, world.countries) : [],
-        towns: ringLayer === 'towns' ? townRing(at, radius, defaultBand(radius), towns) : [],
+        spans: regionRing(at, radius, solid, sources, settings.water),
+        towns: pillars ? townRing(at, radius, defaultBand(radius), towns) : [],
         key: ringKey,
       });
     }, 120);
     return () => clearTimeout(timer);
-  }, [mode, ringLayer, radius, lat, lon, world, towns, ringKey]);
+  }, [mode, lat, lon, world, ringKey]);
 
   const scene: Scene = {
     mode,
-    ringLayer,
+    windows,
+    states: stateLines,
+    townLines,
     borders: world?.borders,
     grid: world?.grid,
     highlight,
@@ -129,6 +197,25 @@ export default function App() {
   };
 
   const heading = wrap360(look.az);
+  const hereStates = here ? stateEntryFor(states.index, here.name) : undefined;
+  const missingStates =
+    order[0] === 'state' && hereStates && !states.stored.includes(hereStates.code) ? hereStates : undefined;
+
+  const reset = () => {
+    update({ trim: 0, declination: true, eyeHeight: 1.7 });
+    setManual(null);
+    setAligning(false);
+    geo.clear();
+    restart();
+  };
+
+  const names = new Set(ring.spans.map((s) => s.region.key)).size;
+  const summary =
+    ring.key !== ringKey
+      ? 'updating…'
+      : pillars
+        ? `${ring.towns.length} towns${look.crowded ? ` · ${look.crowded} hidden, pinch to zoom` : ''}`
+        : `${names} name${names === 1 ? '' : 's'} around you`;
   const status = [
     camera.error && `Camera: ${camera.error}`,
     !manual && geo.error && `Location: ${geo.error}`,
@@ -137,12 +224,16 @@ export default function App() {
       orientation.accuracy > 20 &&
       `Compass accuracy ±${Math.round(orientation.accuracy)}°: wave the phone in a figure 8.`,
     started && !look.sensor && 'No motion sensor data: drag to look around.',
+    look.sensor && !orientation.settled && 'Tip the phone toward the ground to set the compass.',
+    townBorders.status === 'loading' && 'Downloading town borders…',
+    townBorders.status === 'error' && townBorders.error,
     dataError,
   ].filter(Boolean) as string[];
 
   return (
     <main className="app">
-      <video ref={camera.videoRef} className="camera" playsInline muted autoPlay />
+      {/* A new element after each resume: a reused one can come back the wrong size. */}
+      <video key={epoch} ref={camera.videoRef} className="camera" playsInline muted autoPlay />
       {!started ? (
         <StartScreen onStart={start} loading={!world} />
       ) : (
@@ -154,6 +245,7 @@ export default function App() {
             settings={settings}
             update={update}
             declination={declination}
+            epoch={epoch}
             aligning={aligning}
             onLook={setLook}
           />
@@ -190,22 +282,22 @@ export default function App() {
                   {target.countryIndex !== undefined && here?.index === target.countryIndex && ' · you are in it'}
                 </span>
                 {mode === 'ring' && targetInfo && (
-                  <button
-                    onClick={() =>
-                      update(
-                        ringLayer === 'countries'
-                          ? { countryRadius: Math.max(10_000, targetInfo.distance) }
-                          : { townRadius: Math.min(500_000, Math.max(500, targetInfo.distance)) },
-                      )
-                    }
-                  >
-                    Ring to here
-                  </button>
+                  <button onClick={() => update({ radius: targetInfo.distance })}>Ring to here</button>
                 )}
                 <button aria-label="Clear search target" onClick={() => setTarget(undefined)}>
                   ✕
                 </button>
               </div>
+            )}
+            {missingStates && (
+              <button className="hud__download" onClick={() => void states.download(missingStates.code)}>
+                {states.busy ? 'Downloading…' : `Download ${missingStates.country} states`}
+              </button>
+            )}
+            {townBorders.missing && (!settings.autoTowns || townBorders.status === 'error') && (
+              <button className="hud__download" onClick={townBorders.retry}>
+                Download town borders
+              </button>
             )}
             {status.map((s) => (
               <p key={s} className="hud__status">
@@ -216,15 +308,7 @@ export default function App() {
 
           <footer className="dock">
             {mode === 'ring' && (
-              <RingControls
-                layer={ringLayer}
-                radius={radius}
-                count={ringLayer === 'towns' ? ring.towns.length : new Set(ring.spans.map((s) => s.country.index)).size}
-                crowded={look.crowded}
-                busy={ring.key !== ringKey}
-                onLayer={setRingLayer}
-                onRadius={(r) => update(ringLayer === 'countries' ? { countryRadius: r } : { townRadius: r })}
-              />
+              <RingControls layers={layers} radius={radius} summary={summary} onRadius={(r) => update({ radius: r })} />
             )}
             <div className="dock__row">
               <button aria-pressed={settings.minimap} onClick={() => update({ minimap: !settings.minimap })}>
@@ -290,6 +374,8 @@ export default function App() {
               manual={manual}
               onManual={setManual}
               onClose={() => setPanel(null)}
+              onReset={reset}
+              downloads={{ states, towns: townBorders, country: here?.name ?? null }}
             />
           )}
         </>

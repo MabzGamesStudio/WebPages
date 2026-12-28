@@ -7,6 +7,9 @@ export interface LineStyle {
   /** Opacity of parts above the horizon and of parts hidden behind the Earth. */
   seen: number;
   hidden: number;
+  /** Only draw points this far away (straight-line metres). */
+  min?: number;
+  max?: number;
 }
 
 export function drawLines(ctx: CanvasRenderingContext2D, view: View, set: LineSet, style: LineStyle) {
@@ -17,12 +20,16 @@ export function drawLines(ctx: CanvasRenderingContext2D, view: View, set: LineSe
   const k = view.focal;
   // Near plane, metres. Segments crossing it are clipped, not dropped.
   const NEAR = 1;
+  const min = style.min ?? 0;
+  const max = style.max ?? Infinity;
+  const min2 = min * min;
+  const max2 = max * max;
   const paths = [new Path2D(), new Path2D()];
 
   for (const chunk of chunks) {
     const [ax, ay, az] = chunk.axis;
     const angle = Math.acos(Math.max(-1, Math.min(1, ax * f[0] + ay * f[1] + az * f[2])));
-    if (angle > view.cone + chunk.spread) continue;
+    if (angle > view.cone + chunk.spread || chunk.distance > max) continue;
 
     let px = 0;
     let py = 0;
@@ -36,6 +43,12 @@ export function drawLines(ctx: CanvasRenderingContext2D, view: View, set: LineSe
       const e = enu[i * 3];
       const n = enu[i * 3 + 1];
       const h = enu[i * 3 + 2];
+      const d2 = e * e + n * n + h * h;
+      if (d2 < min2 || d2 > max2) {
+        previous = -1;
+        pen = -1;
+        continue;
+      }
       const x = e * r[0] + n * r[1] + h * r[2];
       const y = e * u[0] + n * u[1] + h * u[2];
       const z = e * f[0] + n * f[1] + h * f[2];
