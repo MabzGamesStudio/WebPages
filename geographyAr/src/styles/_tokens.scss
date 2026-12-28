@@ -1,0 +1,14 @@
+$bg: #06121f;
+$panel: rgba(6, 18, 31, 0.82);
+$line: rgba(255, 255, 255, 0.18);
+$text: #eef6ff;
+$muted: #9fb4c9;
+$accent: #35e0ff;
+$warn: #ffd60a;
+$radius: 10px;
+
+@mixin glass {
+  background: $panel;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
