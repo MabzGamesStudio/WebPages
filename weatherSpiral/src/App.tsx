@@ -50,7 +50,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbarLeft">
           <div className="brand">
-            <p className="title">Climate Spiral</p>
+            <p className="title">weatherSpiral</p>
             <p className="subtitle">
               temperature anomaly &middot;{' '}
               {precision === 'day' ? 'daily' : 'monthly'} &middot; ERA5 reanalysis &middot;{' '}
@@ -70,6 +70,14 @@ export default function App() {
               onChange={handlePrecisionChange}
             />
           )}
+          <button
+            type="button"
+            className="safe-space-trigger"
+            data-safe-space-open
+            title="Safe screen space"
+          >
+            Safe space
+          </button>
         </div>
         <CitySearch onSelect={handleSelectCity} />
       </header>

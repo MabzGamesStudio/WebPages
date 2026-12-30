@@ -1,4 +1,4 @@
-# Geography AR
+# geographyAr
 
 Web AR that draws the world, to scale and curved, over your phone camera.
 

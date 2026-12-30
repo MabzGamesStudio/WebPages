@@ -5,12 +5,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Home</title>
-    <link rel="icon" href="favicons/favicon.ico" type="image/x-icon">
-    <link rel="icon" href="favicons/favicon-16x16.png" type="image/png" sizes="16x16">
-    <link rel="icon" href="favicons/favicon-32x32.png" type="image/png" sizes="32x32">
-    <link rel="icon" href="favicons/android-chrome-192x192.png" sizes="192x192">
-    <link rel="icon" href="favicons/android-chrome-512x512.png" sizes="512x512">
-    <link rel="apple-touch-icon" href="favicons/apple-touch-icon.png">
+    <link rel="icon" href="favicons/Mabz/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="favicons/Mabz/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="favicons/Mabz/favicon-16x16.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="favicons/Mabz/android-chrome-192x192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="favicons/Mabz/android-chrome-512x512.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="favicons/Mabz/apple-touch-icon.png">
+    <script src="./shared/safeScreenSpace.js" defer></script>
+    <script src="./shared/faviconFallback.js" defer></script>
     <style>
         :root {
             --bg: #0b0d12;
@@ -220,6 +222,7 @@
                 <button class="sort-btn" data-sort="new">New</button>
                 <button class="sort-btn" data-sort="name">Name</button>
             </div>
+            <button class="safe-space-trigger" data-safe-space-open title="Safe screen space">Safe space</button>
         </div>
     </header>
 
@@ -233,7 +236,7 @@
         // `image: "path/to/image.png"` on a project below.
         const projects = [
             {
-                title: "Investing",
+                title: "investing",
                 description: "Notes and tools for tracking and reasoning about investments.",
                 url: "pages/investing/investing.html",
                 image: "images/investing.png",
@@ -243,16 +246,16 @@
                 seed: 1
             },
             {
-                title: "Storage Logger",
-                description: "Privacy policy page for the Storage Logger app.",
-                url: "pages/storageLogger/privacy-policy.md",
+                title: "storageLogger",
+                description: "Privacy policy page for the storageLogger app.",
+                url: "pages/storageLogger/index.html",
                 keywords: ["storage", "logger", "privacy", "policy"],
                 featured: 1,
                 added: "2024-02-15",
                 seed: 2
             },
             {
-                title: "Stocks Game",
+                title: "stocksGame",
                 description: "A game for practicing stock trading decisions.",
                 url: "pages/stocksGame/index.html",
                 keywords: ["stocks", "game", "trading", "finance"],
@@ -261,7 +264,7 @@
                 seed: 3
             },
             {
-                title: "Vibe Teach",
+                title: "vibeTeach",
                 description: "An interactive tool for teaching through vibes.",
                 url: "pages/vibeTeach/index.html",
                 image: "images/vibeTeach.png",
@@ -271,7 +274,7 @@
                 seed: 4
             },
             {
-                title: "Winnipesaukee Island Map Quiz",
+                title: "winniGeography",
                 description: "A geography quiz game about the islands of Lake Winnipesaukee.",
                 url: "pages/winniGeography/index.html",
                 image: "images/winniGeography.png",
@@ -281,7 +284,7 @@
                 seed: 5
             },
             {
-                title: "Weather Spiral Visualization",
+                title: "weatherSpiral",
                 description: "A rotating 3D spiral tracing a city's temperature anomaly over time.",
                 url: "pages/weatherSpiral/index.html",
                 image: "images/weatherSpiral.png",
@@ -291,7 +294,7 @@
                 seed: 6
             },
             {
-                title: "Memorization Quizes",
+                title: "memQuiz",
                 description: "Memorize a variety of topics.",
                 url: "pages/memQuiz/index.html",
                 image: "images/memQuiz.png",
@@ -301,7 +304,7 @@
                 seed: 7
             },
             {
-                title: "VibeShare",
+                title: "vibeShare",
                 description: "Share and view content.",
                 url: "pages/vibeShare/index.html",
                 image: "images/vibeShare.png",
@@ -311,7 +314,7 @@
                 seed: 8
             },
             {
-                title: "WebTools",
+                title: "webTools",
                 description: "Collection of tools for computer, phone, or any computer device.",
                 url: "pages/webTools/index.html",
                 image: "images/webTools.png",
@@ -321,7 +324,7 @@
                 seed: 9
             },
             {
-                title: "AtomSim",
+                title: "atomSim",
                 description: "Simulate atoms that make up transistors and circuits.",
                 url: "pages/atomSim/index.html",
                 keywords: ["technology", "simulation"],
@@ -330,7 +333,7 @@
                 seed: 10
             },
             {
-                title: "LocalAi",
+                title: "localAi",
                 description: "Connect to your local AI instance.",
                 url: "pages/localAi/index.html",
                 image: "images/localAi.png",
@@ -340,7 +343,7 @@
                 seed: 11
             },
             {
-                title: "PrecisionSvg",
+                title: "precisionSvg",
                 description: "Design precise geometric SVG and logos.",
                 url: "pages/precisionSvg/index.html",
                 keywords: ["Technology", "Art", "Logo", "Design", "Editor", "Geometry"],
@@ -349,7 +352,7 @@
                 seed: 12
             },
             {
-                title: "Hypergraph",
+                title: "hypergraph",
                 description: "Graph editor.",
                 url: "pages/hypergraph/index.html",
                 keywords: ["Technology", "Editor", "Graph", "Coding"],
@@ -358,7 +361,7 @@
                 seed: 13
             },
             {
-                title: "GeographyAr",
+                title: "geographyAr",
                 description: "Real world geography map overla in AR.",
                 url: "pages/geographyAr/index.html",
                 keywords: ["Technology", "Geography", "AR"],

@@ -136,7 +136,7 @@ const Home = () => {
 
     return (
         <div>
-            <TopBar title="MemQuiz" showSettings={true} />
+            <TopBar title="memQuiz" showSettings={true} />
 
             <p className={styles.subtitle}>Master any topic in bite-sized batches.</p>
 

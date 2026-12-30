@@ -32,6 +32,14 @@ const TopBar: React.FC<TopBarProps> = ({ title, showBack = false, showSettings =
             {title && <h2 className={styles.title}>{title}</h2>}
 
             <div className={styles.right}>
+                <button
+                    className="btn btn--secondary"
+                    data-safe-space-open
+                    title="Safe screen space"
+                    type="button"
+                >
+                    Safe space
+                </button>
                 {showSettings && (
                     <button className="btn btn--secondary" onClick={() => navigate('/settings')}>
                         ️ Settings

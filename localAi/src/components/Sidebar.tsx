@@ -34,7 +34,7 @@ export function Sidebar({ activeId, page, open, onClose }: Props) {
     <>
       {open && <div className="scrim" onClick={onClose} />}
       <aside className={`sidebar${open ? ' is-open' : ''}`}>
-        <div className="sidebar__brand">Local AI</div>
+        <div className="sidebar__brand">localAi</div>
         <a className="button button--primary" href="#/" onClick={onClose}>
           New chat
         </a>
@@ -65,6 +65,9 @@ export function Sidebar({ activeId, page, open, onClose }: Props) {
         <a className={`button${page === 'settings' ? ' is-active' : ''}`} href="#/settings">
           Settings
         </a>
+        <button type="button" className="button safe-space-trigger" data-safe-space-open title="Safe screen space">
+          Safe space
+        </button>
       </aside>
     </>
   );

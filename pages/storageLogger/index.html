@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>storageLogger</title>
+  <link rel="icon" href="../../favicons/storageLogger/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="../../favicons/storageLogger/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="../../favicons/storageLogger/favicon-16x16.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="../../favicons/storageLogger/android-chrome-192x192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="../../favicons/storageLogger/android-chrome-512x512.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../../favicons/storageLogger/apple-touch-icon.png">
+  <script src="../../shared/safeScreenSpace.js"></script>
+  <script src="../../shared/faviconFallback.js"></script>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #14171f;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #e8ecf1;
+      --muted: #8891a0;
+      --accent: #ffb703;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { background: var(--bg); }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      line-height: 1.65;
+    }
+
+    .page {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 40px 24px 56px;
+    }
+
+    .topline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 28px;
+    }
+
+    .back {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+    }
+
+    .back:hover { color: var(--text); }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      letter-spacing: -0.01em;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 26px 28px;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .eyebrow {
+      margin: 0 0 22px;
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .card p {
+      margin: 0 0 16px;
+      font-size: 15px;
+    }
+
+    .card p:last-child { margin-bottom: 0; }
+
+    .card a { color: var(--accent); }
+
+    @media (max-width: 600px) {
+      .page { padding: 24px 16px 40px; }
+      .card { padding: 20px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="topline">
+      <a class="back" href="../../index.html">← Home</a>
+      <button class="safe-space-trigger" type="button" data-safe-space-open title="Safe screen space">Safe space</button>
+    </div>
+
+    <div class="card">
+      <h1>storageLogger</h1>
+      <p class="eyebrow">Privacy Policy</p>
+
+      <p>This app does not collect, store, or share any personal data.</p>
+
+      <p>All information entered by the user is stored locally on their device and is not transmitted to any external servers or third parties.</p>
+
+      <p>App data is stored unencrypted, accessible to anyone who can open the device. Data can be found in this app in the "Files" app in the "StorageLogger" folder. User exported data files may be found here, the default location when exporting within the app. There will also be an "ImageData" folder that contains the data for images saved in the app. Additionally, data is stored in the UserDefaults which is Apple's built-in key-value storage. This data is stored in an unsecured format within the StorageLogger app's sandboxed storage area. It is only accessible by the app itself or anyone with full access to the device.</p>
+
+      <p>If you have any questions or concerns, feel free to contact <a href="mailto:MabzGamesStudio@gmail.com">MabzGamesStudio@gmail.com</a>.</p>
+    </div>
+  </main>
+</body>
+</html>

@@ -8,9 +8,13 @@
 
 html,
 body,
-#root,
-.app {
+#root {
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.app {
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -27,9 +31,10 @@ body {
 }
 
 // Pinned to the visible screen; percentage heights can go stale after a resume.
+// The insets keep the app clear of the shared safe-screen-space padding.
 .app {
   position: fixed;
-  inset: 0;
+  inset: var(--safe-top-px, 0px) var(--safe-right-px, 0px) var(--safe-bottom-px, 0px) var(--safe-left-px, 0px);
 }
 
 .camera,
@@ -155,6 +160,13 @@ input[type='range'] {
 
   button {
     min-height: 48px;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
   }
 }
 
@@ -290,6 +302,14 @@ input[type='range'] {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
+  }
+
+  &__head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
   }
 }
 

@@ -11,6 +11,14 @@ export default function Layout({ children }: Props) {
                 <Link to="/" className={styles.brand}>vibeTeach</Link>
                 <nav className={styles.nav}>
                     <Link to="/">Home</Link>
+                    <button
+                        type="button"
+                        className={`safe-space-trigger ${styles.safeSpace}`}
+                        data-safe-space-open
+                        title="Safe screen space"
+                    >
+                        Safe space
+                    </button>
                 </nav>
             </header>
 

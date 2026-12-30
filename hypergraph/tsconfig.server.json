@@ -8,6 +8,8 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
+    // vite.config.ts imports the shared JS Vite plugin (../shared/viteSiteChrome.mjs).
+    "allowJs": true,
     "noEmit": true,
     "types": ["node"]
   },

@@ -1,4 +1,4 @@
-# Climate Spiral
+# weatherSpiral
 
 A single-page app that turns 70+ years of monthly temperature data for any
 city into a rotating 3D spiral, inspired by [NASA SVS's climate spiral

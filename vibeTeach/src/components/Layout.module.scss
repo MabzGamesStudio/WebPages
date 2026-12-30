@@ -4,7 +4,8 @@ $accent: #10b981;
 $max-w: 1100px;
 
 .app {
-    min-height: 100vh;
+    min-height: calc(100vh - var(--safe-top-px, 0px) - var(--safe-bottom-px, 0px));
+    min-height: calc(100dvh - var(--safe-top-px, 0px) - var(--safe-bottom-px, 0px));
     display: flex;
     flex-direction: column;
     background: $app-bg;
@@ -25,10 +26,21 @@ $max-w: 1100px;
         text-decoration: none;
     }
 
+    .nav {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0.75rem;
+    }
+
     .nav a {
         color: rgba(255, 255, 255, 0.9);
-        margin-left: 1rem;
         text-decoration: none;
+    }
+
+    .safeSpace {
+        margin-left: 0.25rem;
     }
 }
 

@@ -43,13 +43,13 @@ body {
   color: var(--color-text);
   line-height: 1.6;
   min-height: 100vh;
-  padding: 2rem 1rem 4rem;
 }
 
 /* ── Layout ───────────────────────────────────────── */
 .app {
   max-width: 960px;
   margin: 0 auto;
+  padding: 2rem 1rem 4rem;
 }
 
 /* ── Header ───────────────────────────────────────── */

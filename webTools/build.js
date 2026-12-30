@@ -26,10 +26,61 @@ const STATIC_FILES = [
     { from: "js/lib/qrcode.min.js", to: "js/lib/qrcode.min.js" },
     { from: "js/lib/jsQR.js", to: "js/lib/jsQR.js" },
     { from: "js/no-inject.js", to: "js/no-inject.js" },
+    { from: "js/safeScreenSpace.js", to: "js/safeScreenSpace.js" },
+    { from: "js/faviconFallback.js", to: "js/faviconFallback.js" },
     // The runner local tools open through (tools/local.html?id=…) has no tool-meta, so it
     // is a static file rather than a tool page.
     { from: "tools/local.html", to: "tools/local.html" },
 ];
+
+// ---------- shared site chrome (favicons + Safe space) ----------
+const FAVICON_FILES = [
+    ["favicon.ico", 'sizes="any"'],
+    ["favicon-32x32.png", 'type="image/png" sizes="32x32"'],
+    ["favicon-16x16.png", 'type="image/png" sizes="16x16"'],
+    ["android-chrome-192x192.png", 'type="image/png" sizes="192x192"'],
+    ["android-chrome-512x512.png", 'type="image/png" sizes="512x512"'],
+    ["apple-touch-icon.png", 'sizes="180x180"'],
+];
+
+function faviconLinks(prefix) {
+    return FAVICON_FILES.map(([file, attrs]) => {
+        const rel = file === "apple-touch-icon.png" ? "apple-touch-icon" : "icon";
+        return `    <link rel="${rel}" ${attrs} href="${prefix}favicons/webTools/${file}">`;
+    }).join("\n");
+}
+
+// Pages live under pages/webTools/ (two levels below the repo root), so a
+// page at `to` needs `2 + <directories inside webTools>` levels to reach
+// favicons/. E.g. index.html -> ../../, tools/local.html -> ../../../,
+// tools/<id>/index.html -> ../../../../
+function faviconDepth(to) {
+    return 2 + (to.split("/").length - 1);
+}
+
+function rewriteFaviconPaths(html, depth) {
+    const prefix = "../".repeat(depth);
+    return html.replace(/(["'(=])(?:\.\.\/)+favicons\//g, `$1${prefix}favicons/`);
+}
+
+// Make sure a tool page (including future locally-created tools) carries the
+// favicons and the shared Safe space scripts, even if its author did not add
+// them. Paths are written for the source tree; rewriteFaviconPaths() then
+// converts them to the build depth.
+function ensureToolChrome(html) {
+    let out = html;
+    if (!/favicons\/webTools\//.test(out)) {
+        const links = faviconLinks("../../../");
+        out = out.replace(/<\/head>/i, `${links}\n</head>`);
+    }
+    if (!/safeScreenSpace\.js/.test(out)) {
+        out = out.replace(
+            /<\/head>/i,
+            '    <script src="../../js/safeScreenSpace.js"></script>\n    <script src="../../js/faviconFallback.js"></script>\n</head>'
+        );
+    }
+    return out;
+}
 
 // ---------- helpers ----------
 async function exists(p) {
@@ -189,9 +240,12 @@ async function writeStatic() {
             const content = await readFile(src, "utf8");
             // For root files, we don't need to change ../ to ../ because they are at root
             // But we still clean up any weird absolute paths
-            const cleaned = content
-                .replace(/\.\/pages\/webTools\//g, "./")
-                .replace(/\.\.\/pages\/webTools\//g, "./");
+            const cleaned = rewriteFaviconPaths(
+                content
+                    .replace(/\.\/pages\/webTools\//g, "./")
+                    .replace(/\.\.\/pages\/webTools\//g, "./"),
+                faviconDepth(to)
+            );
 
             await writeFile(dest, cleaned);
         } else {
@@ -211,12 +265,12 @@ async function writeTools(tools) {
         const dest = join(toolDir, "index.html");
 
         // Apply path rewriting to tool HTML
-        // Tools are now in webTools/<id>/index.html
-        // They need to reach webTools/css/ via ../css/
+        // Tools are now in pages/webTools/tools/<id>/index.html
+        // They need to reach pages/webTools/css/ via ../../css/
+        const toolTo = `tools/${t.id}/index.html`;
         let processedHtml = rewritePaths(t.html);
-
-        // If the tool was originally very deep in source, it might have had multiple ../
-        // The rewritePaths function handles ../../ -> ../
+        processedHtml = ensureToolChrome(processedHtml);
+        processedHtml = rewriteFaviconPaths(processedHtml, faviconDepth(toolTo));
 
         await writeFile(dest, processedHtml);
         console.log("✓ tool:", `${t.id}/index.html`);

@@ -1,10 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'fs';
+import { siteChrome } from '../shared/viteSiteChrome.mjs';
 
 export default defineConfig({
     plugins: [
         react(),
+        ...siteChrome(),
         {
             name: 'geojson-loader',
             transform(_src, id) {

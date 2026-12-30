@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
+import { siteChrome } from '../shared/viteSiteChrome.mjs';
 
 const SERVER_PORT = Number(process.env.PORT ?? 3001);
 
@@ -15,6 +16,7 @@ export default defineConfig(({ mode }) => ({
   base: mode === 'pages' ? './' : '/',
   plugins: [
     react(),
+    ...siteChrome(),
     {
       name: 'clean-pages-assets',
       apply: 'build',

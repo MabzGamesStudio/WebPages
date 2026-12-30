@@ -65,7 +65,12 @@ export function SettingsPage() {
   return (
     <div className="settings">
       <div className="column">
-        <h1>Settings</h1>
+        <div className="row settings__head">
+          <h1>Settings</h1>
+          <button type="button" className="button safe-space-trigger" data-safe-space-open title="Safe screen space">
+            Safe space
+          </button>
+        </div>
 
         <section className="card">
           <h2>LLM server</h2>

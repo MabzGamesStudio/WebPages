@@ -14,6 +14,11 @@ export function Toolbar() {
       {mode === 'edit' && <FileTools />}
       <HistoryTools />
       {mode === 'edit' ? <EditTools /> : <ViewTools />}
+      <div className="hg-toolbar__group hg-toolbar__group--end">
+        <button type="button" className="safe-space-trigger" data-safe-space-open title="Safe screen space">
+          Safe space
+        </button>
+      </div>
     </header>
   );
 }

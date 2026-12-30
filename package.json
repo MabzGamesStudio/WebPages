@@ -7,6 +7,7 @@
         "dev": "npm --prefix webTools run dev",
         "build": "npm --prefix webTools run build",
         "build:serve": "npm --prefix webTools run build:serve",
-        "dev:static": "npm --prefix webTools run dev:static"
+        "dev:static": "npm --prefix webTools run dev:static",
+        "sync:shared": "node scripts/sync-shared.mjs"
     }
 }

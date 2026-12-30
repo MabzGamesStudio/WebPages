@@ -1,7 +1,7 @@
 export default function StartScreen({ onStart, loading }: { onStart: () => void; loading: boolean }) {
   return (
     <div className="start">
-      <h1>Geography AR</h1>
+      <h1>geographyAr</h1>
       <p>
         Point your phone anywhere and see where the world’s countries and towns really are, through the curve of the
         Earth.
@@ -17,9 +17,14 @@ export default function StartScreen({ onStart, loading }: { onStart: () => void;
           <b>Location</b> puts you on the globe.
         </li>
       </ul>
-      <button className="primary" onClick={onStart}>
-        Start
-      </button>
+      <div className="start__actions">
+        <button className="primary" onClick={onStart}>
+          Start
+        </button>
+        <button className="safe-space-trigger" data-safe-space-open title="Safe screen space">
+          Safe space
+        </button>
+      </div>
       {loading && <p className="hint">Loading map data…</p>}
       <p className="hint">
         Everything is calculated on your device. On iPhone, tip the phone toward the ground for a moment to set the

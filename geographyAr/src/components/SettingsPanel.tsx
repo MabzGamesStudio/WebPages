@@ -59,7 +59,12 @@ export default function SettingsPanel({
     <div className="panel settings">
       <div className="panel__head">
         <h2>Settings</h2>
-        <button onClick={onClose}>Close</button>
+        <div className="panel__head-actions">
+          <button className="safe-space-trigger" data-safe-space-open title="Safe screen space">
+            Safe space
+          </button>
+          <button onClick={onClose}>Close</button>
+        </div>
       </div>
       <div className="tabs" role="group" aria-label="Units">
         <button aria-pressed={settings.units === 'mi'} onClick={() => update({ units: 'mi' })}>

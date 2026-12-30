@@ -1,4 +1,4 @@
-# Web Tools
+# webTools
 
 A small static site: a searchable list of web tools plus an "Add" page that turns an AI
 conversation into a new tool.

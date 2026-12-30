@@ -4,10 +4,15 @@
     padding: 0;
 }
 
+html,
+body,
+#root {
+    height: 100%;
+}
+
 body,
 #root {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    height: 100vh;
     background-color: #f0f4f8;
     color: #333;
 }
@@ -18,12 +23,25 @@ body,
 }
 
 .main-menu {
+    position: relative;
     padding: 2rem;
     text-align: center;
 
+    .main-menu-safe-space {
+        position: absolute;
+        top: 1rem;
+        right: 1rem;
+    }
+
     h1 {
-        margin-bottom: 2rem;
+        margin-bottom: 0.5rem;
         color: #2c3e50;
+    }
+
+    .main-menu-subtitle {
+        margin-bottom: 2rem;
+        color: #7f8c8d;
+        font-size: 1rem;
     }
 
     .town-grid {
@@ -58,7 +76,7 @@ body,
 .quiz-container {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: 100%;
 
     .quiz-header {
         display: flex;
@@ -176,7 +194,7 @@ body,
 .daily-game {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: 100%;
 
     .daily-header {
         display: flex;
@@ -556,7 +574,7 @@ body,
 .daily-tap-game {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: 100%;
 }
 
 .tap-header {

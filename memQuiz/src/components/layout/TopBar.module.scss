@@ -1,7 +1,8 @@
 .topbar {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
+    gap: 0.5rem;
     margin-bottom: 2rem;
     padding-bottom: 1rem;
     border-bottom: 1px solid var(--border, #e2e8f0);
@@ -17,8 +18,13 @@
 .left,
 .right {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5rem;
-    min-width: 100px; // Ensures title stays centered even if one side is empty
+    min-width: 0;
+}
+
+.left {
+    justify-content: flex-start;
 }
 
 .right {

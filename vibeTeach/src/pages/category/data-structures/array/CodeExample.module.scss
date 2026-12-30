@@ -314,7 +314,7 @@
 
 .modalOverlay {
   position: fixed;
-  inset: 0;
+  inset: var(--safe-top-px, 0px) var(--safe-right-px, 0px) var(--safe-bottom-px, 0px) var(--safe-left-px, 0px);
   background: rgba(0, 0, 0, 0.6);  // was 0.5 → darker overlay for more focus
   display: flex;
   align-items: center;

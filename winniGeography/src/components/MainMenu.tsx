@@ -53,7 +53,16 @@ const MainMenu: React.FC = () => {
 
     return (
         <div className="main-menu">
-            <h1>Lake Winnipesaukee Island Quiz</h1>
+            <button
+                type="button"
+                className="safe-space-trigger main-menu-safe-space"
+                data-safe-space-open
+                title="Safe screen space"
+            >
+                Safe space
+            </button>
+            <h1>winniGeography</h1>
+            <p className="main-menu-subtitle">Lake Winnipesaukee island quiz</p>
 
             <div className="daily-section">
                 <Link to="/daily" className="town-card daily-card">

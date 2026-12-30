@@ -1,4 +1,4 @@
-# Hypergraph
+# hypergraph
 
 A local, data-driven hypergraph editor. React + TypeScript + SCSS on a `<canvas>` plane, served by a small Express server that saves projects as JSON files.
 

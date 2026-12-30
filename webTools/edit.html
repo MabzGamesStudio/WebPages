@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <script src="./js/no-inject.js"></script>
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Edit Tool · Web Tools</title>
+    <title>Edit Tool · webTools</title>
     <link rel="stylesheet" href="./css/styles.css" />
     <style>
         #preview {
@@ -237,14 +237,23 @@
             color: var(--err);
         }
     </style>
+    <link rel="icon" href="../favicons/webTools/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="../favicons/webTools/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="../favicons/webTools/favicon-16x16.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="../favicons/webTools/android-chrome-192x192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="../favicons/webTools/android-chrome-512x512.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="../favicons/webTools/apple-touch-icon.png">
+    <script src="./js/safeScreenSpace.js"></script>
+    <script src="./js/faviconFallback.js"></script>
 </head>
 
 <body>
     <header class="top">
-        <h1>🧰 Web Tools</h1>
+        <h1>🧰 webTools</h1>
         <nav>
             <a href="./index.html"><span class="nav-icon">🔍</span>Home</a>
             <a href="./add.html"><span class="nav-icon">➕</span>Add</a>
+            <button class="nav" data-safe-space-open title="Safe screen space"><span class="nav-icon">🛡️</span>Safe space</button>
         </nav>
     </header>
 
@@ -616,14 +625,22 @@ Respond with the complete, ready-to-run HTML document inside ONE fenced \`\`\`ht
 
             const navHtml = `
 <header class="top wt-site-nav" data-webtools-nav>
-    <h1>🧰 Web Tools</h1>
+    <h1>🧰 webTools</h1>
     <nav>
         <a href="../../index.html" target="_top"><span class="nav-icon">🔍</span>Home</a>
         <a href="../../add.html" target="_top"><span class="nav-icon">➕</span>Add</a>
     </nav>
 </header>`;
 
-            html = html.replace(/<\/head>/i, `${navStyle}</head>`);
+            const faviconHead = `
+<link rel="icon" href="../../../favicons/webTools/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="../../../favicons/webTools/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="../../../favicons/webTools/favicon-16x16.png">
+<link rel="icon" type="image/png" sizes="192x192" href="../../../favicons/webTools/android-chrome-192x192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../../../favicons/webTools/android-chrome-512x512.png">
+<link rel="apple-touch-icon" sizes="180x180" href="../../../favicons/webTools/apple-touch-icon.png">`;
+
+            html = html.replace(/<\/head>/i, `${navStyle}${faviconHead}</head>`);
             html = html.replace(/<body\b[^>]*>/i, match => `${match}${navHtml}`);
             return html;
         }

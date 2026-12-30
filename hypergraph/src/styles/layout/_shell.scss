@@ -38,8 +38,13 @@
     padding-right: $space-3;
     border-right: 1px solid $color-border;
 
-    &:last-child {
+    &:last-child,
+    &--end {
       border-right: 0;
+    }
+
+    &--end {
+      margin-left: auto;
     }
   }
 }
