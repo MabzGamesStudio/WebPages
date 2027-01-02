@@ -178,63 +178,6 @@ export interface ChatResult {
   promptTokens?: number;
 }
 
-const RELAY_DONE = '{"relay_done":true}';
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/**
- * Sends the request through the relay, which keeps generating if this page is suspended
- * (for example Safari in the background). If the connection drops, or the page comes back to
- * the foreground, it reconnects and continues from the last line received.
- */
-async function* relayLines(s: Settings, path: string, body: unknown, signal: AbortSignal | undefined, label: string) {
-  const relay = s.relayUrl.trim().replace(/\/+$/, '');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (s.relayToken) headers.Authorization = `Bearer ${s.relayToken}`;
-  if (s.apiKey) headers['X-Upstream-Key'] = s.apiKey;
-  let jobId = '';
-  let received = 0;
-  let failures = 0;
-  try {
-    for (;;) {
-      const attempt = new AbortController();
-      const onUser = () => attempt.abort();
-      const onVisible = () => {
-        // Connections often die silently while suspended. Replace this one.
-        if (document.visibilityState === 'visible' && jobId) attempt.abort();
-      };
-      signal?.addEventListener('abort', onUser);
-      document.addEventListener('visibilitychange', onVisible);
-      try {
-        const res = jobId
-          ? await request(`${relay}/jobs/${jobId}?from=${received}`, { headers, signal: attempt.signal }, { label: 'Resume reply', quiet: true, timeoutMs: 20000 })
-          : await request(`${relay}/jobs`, { method: 'POST', headers, body: JSON.stringify({ path, body }), signal: attempt.signal }, { label, privateBody: true });
-        jobId ||= res.headers.get('X-Job-Id') ?? '';
-        if (!jobId) throw new Error('The relay did not return a job id. Is the relay URL correct?');
-        for await (const line of readLines(res)) {
-          if (line === RELAY_DONE) return;
-          received++;
-          failures = 0;
-          yield line;
-        }
-        throw new Error('Relay stream ended before the reply was complete');
-      } catch (e) {
-        if (signal?.aborted) throw e;
-        if (!jobId || (e as { status?: number }).status === 404 || ++failures > 15) throw e;
-        log('warn', 'Lost the connection to the relay; resuming the reply', e instanceof Error ? e.message : String(e));
-        while (document.visibilityState === 'hidden') await sleep(500);
-        await sleep(Math.min(5000, 500 * failures));
-      } finally {
-        signal?.removeEventListener('abort', onUser);
-        document.removeEventListener('visibilitychange', onVisible);
-      }
-    }
-  } finally {
-    // Frees the job, and stops the model if the user pressed Stop.
-    if (jobId)
-      fetch(`${relay}/jobs/${jobId}`, { method: 'DELETE', headers, keepalive: true }).catch(() => {});
-  }
-}
-
 export const newId = () =>
   // crypto.randomUUID is unavailable on plain-HTTP LAN addresses.
   Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -294,13 +237,9 @@ function toOpenAi(m: WireMessage) {
   return { role: m.role, content: m.content };
 }
 
-/** Sends one streaming chat request to either API style. */
-export async function streamChat(s: Settings, req: ChatRequest): Promise<ChatResult> {
+export function chatBody(s: Settings, req: ChatRequest): Record<string, unknown> {
   const ollama = s.detected === 'ollama';
-  const base = normalizeUrl(s.serverUrl);
-  const out: ChatResult = { content: '', toolCalls: [], truncated: false };
-
-  const body: Record<string, unknown> = ollama
+  return ollama
     ? {
         model: req.model,
         messages: req.messages.map(toOllama),
@@ -324,13 +263,19 @@ export async function streamChat(s: Settings, req: ChatRequest): Promise<ChatRes
             }
           : {}),
       };
+}
+
+/** Sends one streaming chat request straight to either API style. */
+export async function streamChat(s: Settings, req: ChatRequest): Promise<ChatResult> {
+  const ollama = s.detected === 'ollama';
+  const base = normalizeUrl(s.serverUrl);
+  const out: ChatResult = { content: '', toolCalls: [], truncated: false };
+  const body = chatBody(s, req);
 
   const path = ollama ? '/api/chat' : '/v1/chat/completions';
   const url = base + path;
-  const label = `Chat (${req.model}, ${req.messages.length} messages${req.tools ? ', tools on' : ''}${s.relayUrl ? ', via relay' : ''})`;
-  const lines = s.relayUrl.trim()
-    ? relayLines(s, path, body, req.signal, label)
-    : readLines(await request(url, post(s, body, req.signal), { label, privateBody: true }));
+  const label = `Chat (${req.model}, ${req.messages.length} messages${req.tools ? ', tools on' : ''})`;
+  const lines = readLines(await request(url, post(s, body, req.signal), { label, privateBody: true }));
 
   const text = (d: string) => {
     out.content += d;

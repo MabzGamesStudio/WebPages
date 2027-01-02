@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { log } from '../../lib/log';
 import { detect, fetchModels, normalizeUrl } from '../../lib/providers';
 import { webSearch } from '../../lib/search';
+import { testRelay } from '../../lib/relay';
+import { setSafeScreen, useSafeScreen } from '../../lib/safeScreen';
 import { getState, updateSettings, useStore } from '../../lib/store';
 import type { Settings } from '../../types';
 import { DefaultsPanel } from './DefaultsPanel';
@@ -17,6 +19,8 @@ export function SettingsPage() {
   const [result, setResult] = useState<Result>(null);
   const [searchResult, setSearchResult] = useState<Result>(null);
   const [torResult, setTorResult] = useState<Result>(null);
+  const [relayResult, setRelayResult] = useState<Result>(null);
+  const safeScreen = useSafeScreen();
 
   // Changing the connection makes the fetched model list stale.
   const connection = (patch: Partial<Settings>) => {
@@ -65,12 +69,7 @@ export function SettingsPage() {
   return (
     <div className="settings">
       <div className="column">
-        <div className="row settings__head">
-          <h1>Settings</h1>
-          <button type="button" className="button safe-space-trigger" data-safe-space-open title="Safe screen space">
-            Safe space
-          </button>
-        </div>
+        <h1>Settings</h1>
 
         <section className="card">
           <h2>LLM server</h2>
@@ -119,6 +118,16 @@ export function SettingsPage() {
         </section>
 
         <ModelSettings />
+
+        <section className="card">
+          <h2>Screen safe area</h2>
+          <p className="muted">Keeps the app clear of the notch, rounded corners and home bar on phones.</p>
+          <div className="row">
+            <button className={`button${safeScreen ? ' button--primary' : ''}`} aria-pressed={safeScreen} onClick={() => setSafeScreen(!safeScreen)}>
+              Safe screen: {safeScreen ? 'on' : 'off'}
+            </button>
+          </div>
+        </section>
 
         <DefaultsPanel />
 
@@ -269,7 +278,7 @@ export function SettingsPage() {
           <h2>Background replies (relay)</h2>
           <p className="muted">
             Optional. When a phone locks or Safari suspends this page, the browser drops the connection and the reply
-            stops. The relay (<code>npm run relay</code>, see the README) keeps generating on your server, and this page
+            stops. The relay (<code>npm run relay</code>, see the README) runs the whole reply on your server, and this page
             picks the reply up again when you come back. Leave empty to talk to the LLM server directly.
           </p>
           <div className="grid">
@@ -279,7 +288,10 @@ export function SettingsPage() {
                 type="url"
                 value={settings.relayUrl}
                 placeholder="http://192.168.1.50:8788"
-                onChange={(e) => updateSettings({ relayUrl: e.target.value })}
+                onChange={(e) => {
+                  setRelayResult(null);
+                  updateSettings({ relayUrl: e.target.value });
+                }}
               />
             </label>
             <label>
@@ -292,6 +304,27 @@ export function SettingsPage() {
               />
             </label>
           </div>
+          <label>
+            Keep temporary chats for (minutes after you leave)
+            <input
+              type="number"
+              min={1}
+              max={120}
+              value={settings.relayTempMinutes}
+              onChange={(e) => updateSettings({ relayTempMinutes: Math.min(120, Math.max(1, Math.round(Number(e.target.value)) || 5)) })}
+            />
+            <small>Default 5. Stored chat replies wait on the relay until this app has saved them.</small>
+          </label>
+          <div className="row">
+            <button
+              className="button"
+              disabled={working || !settings.relayUrl}
+              onClick={() => run('Relay test', () => testRelay(getState().settings), setRelayResult)}
+            >
+              Test connection
+            </button>
+          </div>
+          {banner(relayResult)}
         </section>
       </div>
     </div>

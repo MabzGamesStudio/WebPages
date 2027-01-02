@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
     'Use the web_search tool whenever the answer depends on real-world facts: current events, news, prices, versions, dates, people, products, places, statistics, or anything you are not certain about. Do not answer such questions from memory. Search first, then answer from the results and cite the URLs you used. You can skip searching for chit-chat, maths, writing and coding tasks that need no outside facts.',
   relayUrl: '',
   relayToken: '',
+  relayTempMinutes: 5,
   searchType: 'none',
   searchUrl: '',
   searchToken: '',
@@ -125,10 +126,18 @@ export function patchChat(id: string, fn: (c: Chat) => Partial<Chat>) {
   setState({ chats: state.chats.map((c) => (c.id === id ? { ...c, ...fn(c) } : c)) });
 }
 
-export function persist(id: string) {
+/** Writes a stored chat. Resolves false if it could not be saved. */
+export async function persist(id: string): Promise<boolean> {
   const chat = findChat(id);
   // Empty chats are not worth keeping; temporary chats are never written.
-  if (chat && !chat.temporary && chat.messages.length) db.saveChat(chat).catch(storageFailed);
+  if (!chat || chat.temporary || !chat.messages.length) return true;
+  try {
+    await db.saveChat(chat);
+    return true;
+  } catch {
+    storageFailed();
+    return false;
+  }
 }
 
 let onRemove: (id: string) => void = () => {};

@@ -81,23 +81,35 @@ preferences page to see which ones return results. Tor hides your IP from the se
 your queries from the proxy or SearXNG, and it does not hide that you use Tor from your network.
 The Tor and SearXNG containers publish no ports; only the proxy does, protected by the token.
 
-## Replies that survive a locked phone (relay)
+## Relay: replies that carry on when the app is closed
 
-A web page cannot keep a network stream alive once Safari suspends it. Keeping the screen on
-(this app asks for that while replying, where the browser allows) only helps while the page is
-visible. The reliable fix is server side:
+Run it on the machine with your LLM server, and **restart it after every update of this project**:
 
 ```sh
 UPSTREAM_URL=http://127.0.0.1:11434 RELAY_TOKEN=pick-something HOST=0.0.0.0 \
-  ALLOWED_ORIGIN=https://your-site.example npm run relay
+  ALLOWED_ORIGIN=https://your-site.example \
+  SEARCH_URL=http://127.0.0.1:8787 SEARCH_TOKEN=proxy-token \
+  TOR_SEARCH_URL=http://127.0.0.1:8789 TOR_SEARCH_TOKEN=tor-proxy-token \
+  npm run relay
 ```
 
-In Settings, under "Background replies", enter the relay URL and token. The relay forwards chat requests
-to the LLM server, keeps generating if the page goes away, and the page reconnects and continues
-from the last line it received when you return. It keeps replies in memory only, deletes a job as soon as the page
-has received it, never logs message text, and only forwards to the one server in `UPSTREAM_URL`.
-Limits: it resumes a page that was suspended and woken. If iOS discards the page and it reloads, the
-partial reply that had arrived is kept but the stream is not re-attached.
+The search variables are only needed for web search: with the relay on, the relay does the searching,
+using its own addresses. Use `SEARCH_TYPE=searxng` if `SEARCH_URL` is SearXNG itself.
+
+Then enter the relay URL and token in Settings and press **Test connection**.
+
+- The relay runs the whole reply, so closing the app does not stop it.
+- **Stored chats:** the reply stays on the relay until the app has saved it, then it is deleted.
+- **Temporary chats:** the relay holds the chat until you have been away for the set time (default 5
+  minutes), then erases it, stopping any reply still being written.
+- Everything is in memory only. Nothing is written to disk or printed. Restarting the relay erases it all.
+- Compressing a long chat happens in the app *before* the reply is handed over. If you see
+  "Compressing earlier messages", wait for "Thinking" before leaving.
+
+## Screen safe area
+
+Settings has a "Safe screen" button. It is stored in localStorage as `safeScreen` (`true` or `false`);
+the name is in `src/lib/safeScreen.ts` if your other pages use a different one.
 
 ## Temporary chats and server logs
 

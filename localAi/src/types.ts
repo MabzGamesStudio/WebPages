@@ -60,6 +60,8 @@ export interface Settings {
   searchPrompt: string;
   relayUrl: string;
   relayToken: string;
+  /** How long the relay (and this app) keeps a temporary chat after you leave. */
+  relayTempMinutes: number;
   searchType: 'none' | 'proxy' | 'searxng';
   searchUrl: string;
   searchToken: string;
@@ -87,6 +89,8 @@ export interface Message {
   steps?: ToolStep[];
   error?: string;
   notice?: string;
+  /** Relay job that is still writing this reply. */
+  pending?: string;
   model?: string;
 }
 

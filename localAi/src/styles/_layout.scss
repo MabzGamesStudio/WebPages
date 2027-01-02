@@ -1,7 +1,6 @@
 @use 'tokens' as *;
 
-// 100% (not 100dvh) so the body padding from the shared safe-screen-space module insets the app.
-.app { display: flex; height: 100%; overflow: hidden; }
+.app { display: flex; height: 100dvh; overflow: hidden; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .menu-button, .scrim { display: none; }
 
@@ -79,19 +78,13 @@
 @media (max-width: $narrow) {
   .sidebar {
     position: fixed;
-    inset: var(--safe-top-px, 0px) auto var(--safe-bottom-px, 0px) var(--safe-left-px, 0px);
+    inset: 0 auto 0 0;
     z-index: 10;
     transform: translateX(-100%);
     visibility: hidden;
     &.is-open { transform: none; visibility: visible; }
   }
-  .scrim {
-    display: block;
-    position: fixed;
-    inset: var(--safe-top-px, 0px) var(--safe-right-px, 0px) var(--safe-bottom-px, 0px) var(--safe-left-px, 0px);
-    z-index: 9;
-    background: #0007;
-  }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 9; background: #0007; }
   .menu-button {
     display: block;
     align-self: flex-start;
@@ -101,4 +94,11 @@
     border: 1px solid var(--line);
     border-radius: 8px;
   }
+}
+
+.safe-screen {
+  .app { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  .sidebar { padding-top: max(0.8rem, env(safe-area-inset-top)); padding-bottom: max(0.8rem, env(safe-area-inset-bottom)); padding-left: max(0.8rem, env(safe-area-inset-left)); }
+  .composer { padding-bottom: max(0.8rem, env(safe-area-inset-bottom)); }
+  .settings { padding-bottom: max(1.2rem, env(safe-area-inset-bottom)); }
 }

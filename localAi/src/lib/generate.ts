@@ -2,9 +2,10 @@ import type { Message, ToolStep } from '../types';
 import { effective, marksOf } from './defaults';
 import { buildHistory, chatTokens, compress, estimate, limitsFor, needsCompression } from './context';
 import { log } from './log';
-import { newId, ollamaLoadedContext, streamChat, type ToolCall, type WireMessage } from './providers';
+import { chatBody, newId, ollamaLoadedContext, streamChat, type ToolCall, type WireMessage } from './providers';
+import { ackJob, dropRelayChat, followJob, listRelayChats, relayOn, RelayGone, saveTemporary, touchRelay, ttlMs, type NewJob, type RelayEvent } from './relay';
 import { SEARCH_TOOL, searchTarget, webSearch } from './search';
-import { findChat, getState, patchChat, persist, setRemoveHandler, setState, updateSettings } from './store';
+import { deleteChat, findChat, getState, patchChat, persist, setRemoveHandler, setState, updateSettings } from './store';
 
 const MAX_TOOL_ROUNDS = 4;
 let controller: AbortController | null = null;
@@ -13,6 +14,8 @@ export const stop = () => controller?.abort();
 
 setRemoveHandler((id) => {
   if (getState().busy?.chatId === id) stop();
+  const { settings } = getState();
+  if (relayOn(settings)) dropRelayChat(settings, id).catch(() => {});
 });
 
 let wakeLock: { release(): Promise<void> } | null = null;
@@ -35,7 +38,7 @@ async function keepAwake(on: boolean) {
 document.addEventListener('visibilitychange', () => {
   const busy = getState().busy;
   if (!busy) return;
-  if (document.visibilityState === 'hidden') persist(busy.chatId);
+  if (document.visibilityState === 'hidden') void persist(busy.chatId);
   else {
     wakeLock = null; // the system drops it when the page is hidden
     void keepAwake(true);
@@ -43,7 +46,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => {
   const busy = getState().busy;
-  if (busy) persist(busy.chatId);
+  if (busy) void persist(busy.chatId);
 });
 
 const status = (chatId: string, text: string) => setState({ busy: { chatId, status: text } });
@@ -60,7 +63,9 @@ async function compressIfNeeded(chatId: string, signal: AbortSignal, force = fal
     summarized: result.summarized,
     marks: [...marksOf(c), { at: result.summarized, summary: result.summary, basic: result.basic }],
   }));
-  persist(chatId);
+  void persist(chatId);
+  const after = findChat(chatId);
+  if (after?.temporary && relayOn(settings)) saveTemporary(settings, after).catch(() => {});
   return result.basic ? 'basic' : true;
 }
 
@@ -91,7 +96,7 @@ export function send(chatId: string, text: string, images: string[]) {
     title: c.messages.length || c.temporary ? c.title : text.slice(0, 48) || 'Image chat',
     updatedAt: Date.now(),
   }));
-  persist(chatId);
+  void persist(chatId);
   void reply(chatId);
 }
 
@@ -144,10 +149,41 @@ async function reply(chatId: string) {
     const sentEstimate =
       history.reduce((n, m) => n + 8 + estimate(m.content) + (m.role === 'user' ? (m.images?.length ?? 0) * 800 : 0), 0);
 
+    const viaRelay = relayOn(settings);
+    const jobId = viaRelay ? newId() + newId() : undefined;
     patchChat(chatId, (c) => ({
-      messages: [...c.messages, { id, role: 'assistant', content: '', model: c.model }],
+      messages: [...c.messages, { id, role: 'assistant', content: '', model: c.model, pending: jobId, notice: notices.join(' ') || undefined }],
     }));
     status(chatId, 'Thinking…');
+
+    if (jobId) {
+      // Saved before sending, so a closed app knows what to pick up.
+      await persist(chatId);
+      const body = chatBody(settings, {
+        model: chat.model,
+        messages: history,
+        tools: useSearch ? [SEARCH_TOOL] : undefined,
+        contextWindow: settings.overrides[chat.model]?.contextWindow,
+        maxOutput: settings.overrides[chat.model]?.maxOutput,
+        reasoning: limits.reasoning ? chat.reasoning : undefined,
+        keepAlive: settings.detected === 'ollama' && d.unloadAfterReply ? 0 : undefined,
+      });
+      await follow(chatId, id, jobId, signal, {
+        chatId,
+        body: {
+          jobId,
+          msgId: id,
+          temporary: chat.temporary,
+          ttlMinutes: settings.relayTempMinutes,
+          snapshot: chat.temporary ? findChat(chatId) : undefined,
+          api: settings.detected === 'ollama' ? 'ollama' : 'openai',
+          body,
+          search: useSearch ? chat.webSearch : null,
+          maxToolChars: limits.contextWindow,
+        },
+      });
+      return;
+    }
 
     for (let round = 0; ; round++) {
       let separated = false;
@@ -207,14 +243,147 @@ async function reply(chatId: string) {
     }
   } finally {
     edit((m) => ({
-      steps: m.steps?.map((s) => (s.status === 'running' ? { ...s, status: 'error', result: 'Interrupted' } : s)),
+      steps: m.pending ? m.steps : m.steps?.map((s) => (s.status === 'running' ? { ...s, status: 'error', result: 'Interrupted' } : s)),
     }));
     patchChat(chatId, () => ({ updatedAt: Date.now() }));
-    persist(chatId);
+    void persist(chatId);
     setState({ busy: null });
     void keepAwake(false);
   }
 }
+
+/** Applies a relayed reply to its message, then saves it and lets the relay delete its copy. */
+async function follow(chatId: string, msgId: string, jobId: string, signal: AbortSignal, start: NewJob | null) {
+  const { settings } = getState();
+  const edit = (fn: (m: Message) => Partial<Message>) =>
+    patchChat(chatId, (c) => ({ messages: c.messages.map((m) => (m.id === msgId ? { ...m, ...fn(m) } : m)) }));
+  const addNotice = (text: string) => edit((m) => ({ notice: [m.notice, text].filter(Boolean).join(' ') }));
+
+  const onEvent = (ev: RelayEvent) => {
+    if (ev.t === 'text') {
+      edit((m) => ({ content: m.content + ev.d }));
+      status(chatId, 'Writing…');
+    } else if (ev.t === 'think') edit((m) => ({ thinking: (m.thinking ?? '') + ev.d }));
+    else if (ev.t === 'step') {
+      edit((m) => ({ steps: [...(m.steps ?? []).filter((x) => x.id !== ev.step.id), ev.step] }));
+      status(chatId, ev.step.status === 'running' ? 'Searching the web…' : 'Reading results…');
+    } else if (ev.t === 'done') {
+      if (ev.truncated) addNotice('The reply hit the output token limit.');
+      if (ev.promptTokens) patchChat(chatId, () => ({ promptTokens: ev.promptTokens }));
+    } else if (ev.t === 'error') edit(() => ({ error: ev.message }));
+  };
+
+  try {
+    await followJob(settings, jobId, start, signal, onEvent);
+  } catch (e) {
+    if (signal.aborted) {
+      edit(() => ({ pending: undefined }));
+      ackJob(settings, jobId).catch(() => {}); // Stop also stops the model
+    } else if (e instanceof RelayGone || (e as { status?: number }).status) edit(() => ({ pending: undefined }));
+    // Otherwise the job stays pending and is picked up later.
+    throw e;
+  }
+
+  edit((m) => ({ pending: undefined, notice: !m.content && !m.error ? 'The model returned no text.' : m.notice }));
+  patchChat(chatId, () => ({ updatedAt: Date.now() }));
+  const chat = findChat(chatId);
+  if (!chat) return;
+  // Only after the reply is safely on the device (or back in the temporary copy) may the relay forget it.
+  try {
+    if (chat.temporary) await saveTemporary(settings, chat);
+    else if (!(await persist(chatId))) return;
+    await ackJob(settings, jobId);
+  } catch (e) {
+    log('warn', 'Could not tell the relay the reply was received', e);
+  }
+}
+
+let restoring = false;
+
+/** Picks up what the relay kept while the app was closed: temporary chats and unfinished replies. */
+export async function restore(openChat = false) {
+  const { settings, busy } = getState();
+  if (!relayOn(settings) || busy || restoring) return;
+  restoring = true;
+  try {
+    const list = await listRelayChats(settings);
+    for (const item of list)
+      if (item.temporary && item.snapshot && !findChat(item.chatId))
+        setState({ chats: [item.snapshot, ...getState().chats] });
+
+    // Replies the relay no longer has.
+    for (const chat of getState().chats)
+      for (const m of chat.messages)
+        if (m.pending && !list.some((i) => i.jobId === m.pending)) {
+          patchChat(chat.id, (c) => ({
+            messages: c.messages.map((x) =>
+              x.id === m.id ? { ...x, pending: undefined, error: 'The relay no longer has this reply (it expired or the relay restarted).' } : x,
+            ),
+          }));
+          void persist(chat.id);
+        }
+
+    const first = list.find((i) => i.jobId && findChat(i.chatId)) ?? list.find((i) => i.temporary && findChat(i.chatId));
+    if (openChat && first && /^#?\/?$/.test(location.hash)) location.hash = `/chat/${first.chatId}`;
+
+    for (const item of list) {
+      const { chatId, jobId, msgId } = item;
+      const chat = findChat(chatId);
+      if (!jobId || !msgId || !chat || getState().busy) continue;
+      // The relay replays the reply from its start, so begin from an empty message.
+      const old = chat.messages.find((m) => m.id === msgId);
+      const fresh: Message = { id: msgId, role: 'assistant', content: '', model: old?.model ?? chat.model, notice: old?.notice, pending: jobId };
+      patchChat(chatId, (c) => ({
+        messages: old ? c.messages.map((m) => (m.id === msgId ? fresh : m)) : [...c.messages, fresh],
+      }));
+      controller = new AbortController();
+      const { signal } = controller;
+      status(chatId, 'Catching up…');
+      void keepAwake(true);
+      try {
+        await follow(chatId, msgId, jobId, signal, null);
+      } catch (e) {
+        patchChat(chatId, (c) => ({
+          messages: c.messages.map((m) =>
+            m.id === msgId ? { ...m, ...(signal.aborted ? { notice: 'Stopped.' } : { error: (e as Error).message }) } : m,
+          ),
+        }));
+      } finally {
+        void persist(chatId);
+        setState({ busy: null });
+        void keepAwake(false);
+      }
+    }
+  } catch (e) {
+    log('warn', 'Could not ask the relay for unfinished chats', e);
+  } finally {
+    restoring = false;
+  }
+}
+
+const hasTemporary = () => getState().chats.some((c) => c.temporary && c.messages.length);
+const touch = () => {
+  const { settings } = getState();
+  if (relayOn(settings) && hasTemporary()) touchRelay(settings).catch(() => {});
+};
+setInterval(() => document.visibilityState === 'visible' && touch(), 20000);
+
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  const { settings } = getState();
+  if (!relayOn(settings)) return;
+  if (document.visibilityState === 'hidden') {
+    hiddenAt = Date.now();
+    touch(); // the countdown starts now
+    return;
+  }
+  // Away longer than the limit: temporary chats are gone here too, not only on the relay.
+  if (hiddenAt && Date.now() - hiddenAt > ttlMs(settings))
+    getState().chats.filter((c) => c.temporary).forEach((c) => deleteChat(c.id));
+  hiddenAt = 0;
+  touch();
+  void restore();
+});
 
 async function runTool(
   chatId: string,
