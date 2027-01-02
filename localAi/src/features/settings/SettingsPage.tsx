@@ -3,7 +3,7 @@ import { log } from '../../lib/log';
 import { detect, fetchModels, normalizeUrl } from '../../lib/providers';
 import { webSearch } from '../../lib/search';
 import { testRelay } from '../../lib/relay';
-import { setSafeScreen, useSafeScreen } from '../../lib/safeScreen';
+import { SafeScreenSetting } from '../../components/SafeScreenSetting';
 import { getState, updateSettings, useStore } from '../../lib/store';
 import type { Settings } from '../../types';
 import { DefaultsPanel } from './DefaultsPanel';
@@ -20,7 +20,6 @@ export function SettingsPage() {
   const [searchResult, setSearchResult] = useState<Result>(null);
   const [torResult, setTorResult] = useState<Result>(null);
   const [relayResult, setRelayResult] = useState<Result>(null);
-  const safeScreen = useSafeScreen();
 
   // Changing the connection makes the fetched model list stale.
   const connection = (patch: Partial<Settings>) => {
@@ -121,11 +120,9 @@ export function SettingsPage() {
 
         <section className="card">
           <h2>Screen safe area</h2>
-          <p className="muted">Keeps the app clear of the notch, rounded corners and home bar on phones.</p>
+          <p className="muted">Drag in each part of the screen to set how much space to leave on that side.</p>
           <div className="row">
-            <button className={`button${safeScreen ? ' button--primary' : ''}`} aria-pressed={safeScreen} onClick={() => setSafeScreen(!safeScreen)}>
-              Safe screen: {safeScreen ? 'on' : 'off'}
-            </button>
+            <SafeScreenSetting />
           </div>
         </section>
 

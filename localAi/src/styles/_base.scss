@@ -1,7 +1,8 @@
 @use 'tokens' as *;
 
 * { box-sizing: border-box; }
-html, body, #root { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; }
+#root { height: 100dvh; }
 body {
   background: var(--bg);
   color: var(--text);

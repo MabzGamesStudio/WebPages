@@ -1,40 +1,39 @@
-import { useSyncExternalStore } from 'react';
+export type Side = 'top' | 'right' | 'bottom' | 'left';
+export type Space = Record<Side, number>; // percent of screen height (top/bottom) or width (left/right)
 
-/**
- * Keeps the app clear of the notch, rounded corners and home bar. The choice is kept in localStorage
- * under this key; change it here if your other pages use a different name for the same setting.
- */
-export const SAFE_SCREEN_KEY = 'safeScreen';
+const KEY = 'safeScreenSpace';
+export const NONE: Space = { top: 0, right: 0, bottom: 0, left: 0 };
+export const clamp = (n: unknown) => Math.min(40, Math.max(0, Number(n) || 0));
 
-const read = () => {
+export function loadSpace(): Space | null {
   try {
-    return !['false', 'off', '0'].includes((localStorage.getItem(SAFE_SCREEN_KEY) ?? '').toLowerCase());
+    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    return v && { top: clamp(v.top), right: clamp(v.right), bottom: clamp(v.bottom), left: clamp(v.left) };
   } catch {
-    return true;
+    return null;
   }
-};
-
-const listeners = new Set<() => void>();
-
-export function applySafeScreen() {
-  document.documentElement.classList.toggle('safe-screen', read());
-  listeners.forEach((l) => l());
 }
 
-export function setSafeScreen(on: boolean) {
+/** With nothing saved, the CSS falls back to the device's own safe area. */
+export function applySafeScreen() {
+  const space = loadSpace();
+  for (const side of Object.keys(NONE) as Side[]) {
+    const unit = side === 'top' || side === 'bottom' ? 'dvh' : 'dvw';
+    const style = document.documentElement.style;
+    if (space) style.setProperty(`--safe-${side}`, `${space[side]}${unit}`);
+    else style.removeProperty(`--safe-${side}`);
+  }
+}
+
+export function saveSpace(space: Space | null) {
   try {
-    localStorage.setItem(SAFE_SCREEN_KEY, String(on));
+    if (space) localStorage.setItem(KEY, JSON.stringify(space));
+    else localStorage.removeItem(KEY);
   } catch {
-    /* storage blocked: nothing to remember */
+    /* storage blocked */
   }
   applySafeScreen();
 }
 
-// Another tab or page on this site changed it.
-window.addEventListener('storage', (e) => e.key === SAFE_SCREEN_KEY && applySafeScreen());
-
-export const useSafeScreen = () =>
-  useSyncExternalStore((cb) => {
-    listeners.add(cb);
-    return () => listeners.delete(cb);
-  }, read);
+// Another page on the same site changed it.
+window.addEventListener('storage', (e) => e.key === KEY && applySafeScreen());
